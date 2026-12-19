@@ -108,7 +108,7 @@ Abbreviations**, where a click takes one back.
 
 ![Right-clicking "Vol" in a paper's table and choosing Ignore "Vol" (Abbreviation Helper)](docs/ignore.gif)
 
-<sub>Paper shown: *IOVS* 55(7), 2014.</sub>
+<sub>Paper shown: Guidoboni et al., *Invest. Ophthalmol. Vis. Sci.* 55, 4105 (2014).</sub>
 
 **Use definitions from my other papers** (on by default) remembers the definitions in
 the papers you open and offers them for papers that use an abbreviation without
