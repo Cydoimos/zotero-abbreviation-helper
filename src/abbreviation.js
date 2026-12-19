@@ -3499,10 +3499,10 @@ var AbbreviationHelper = {
     /** How long the pointer rests on a word before its tooltip comes. */
     _hoverDelayChoices() {
         return [
-            { id: 0, label: 'At once' },
-            { id: 100, label: 'Short pause' },
-            { id: 250, label: 'Medium pause' },
-            { id: 500, label: 'Long pause' }
+            { id: 0, label: 'Instant' },
+            { id: 100, label: 'Short pause (100 ms)' },
+            { id: 250, label: 'Medium pause (250 ms)' },
+            { id: 500, label: 'Long pause (500 ms)' }
         ];
     },
 
