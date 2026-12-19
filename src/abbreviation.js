@@ -3167,7 +3167,7 @@ var AbbreviationHelper = {
             const click = (event) => this._onReaderClick(doc, event);
             const keydown = (event) => this._onReaderKeyDown(doc, event);
             const keyup = (event) => this._onReaderKeyUp(doc, event);
-            const blur = () => { this._clearHoverIntent(); this._onReaderBlur(doc); };
+            const blur = () => this._onReaderBlur(doc);
             // Key-up is listened for on the window only: it sees every key-up
             // the document does, so listening on both ran the handler twice.
             const keyTarget = doc.defaultView || doc;
@@ -4597,6 +4597,7 @@ var AbbreviationHelper = {
     },
 
     _onReaderBlur(doc) {
+        this._clearHoverIntent();
         const before = JSON.stringify(this.modifierState);
         this.modifierState = { shift: false, ctrl: false, alt: false, meta: false };
         if (JSON.stringify(this.modifierState) !== before && !this._pointerOnTooltip) this._refreshHoverFromLastState(doc);
