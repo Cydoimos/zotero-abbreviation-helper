@@ -60,12 +60,17 @@ function makeZotero() {
       register(o) { panes.registered = o; return 'pane-1'; },
       unregister() { panes.unregistered = true; }
     },
+    Reader: {
+      registerEventListener(type, fn) { readerMenus.add(fn); },
+      unregisterEventListener(type, fn) { readerMenus.delete(fn); }
+    },
     Notifier: {
       registerObserver(o) { observers.add(o); return o; },
       unregisterObserver(o) { observers.delete(o); }
     }
   };
   const prefObservers = new Set();
+  const readerMenus = Zotero.__readerMenus = new Set();
   const listeners = new Set();
   const FS = {};
   const sandbox = {
@@ -104,6 +109,7 @@ function makeZotero() {
   check('startup watches preferences and tabs (Zotero itself announces new windows)',
     z.prefObservers.size === 1 && z.observers.size === 1 && z.listeners.size === 0);
   check('the background scan is running', z.timers.size >= 1);
+  check('startup joins the reader\'s right-click menu', z.Zotero.__readerMenus.size === 1);
 
   // A main window loading later gets the menu once, however it is announced.
   z.sandbox.onMainWindowLoad({ window: { document: z.doc, ZoteroPane: {} } });
@@ -122,6 +128,7 @@ function makeZotero() {
   check('shutdown stops following them', win._keys.length === 0, win._keys.length + ' left');
   check('shutdown removes the Tools menu', !z.doc.getElementById('abbreviation-helper-menu'));
   check('shutdown unregisters the Settings pane', z.panes.unregistered);
+  check('shutdown leaves the reader\'s right-click menu', z.Zotero.__readerMenus.size === 0);
   check('shutdown stops every timer', z.timers.size === 0, z.timers.size + ' left');
   check('shutdown stops watching preferences and tabs',
     z.prefObservers.size === 0 && z.observers.size === 0 && z.listeners.size === 0);
