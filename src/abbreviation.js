@@ -732,25 +732,45 @@ function splitBracketContent(content) {
 // Brackets that give examples or point elsewhere define nothing: "(e.g., CD8, CD25)".
 var NOT_A_DEFINITION = /^\s*(?:e\.?\s?g\.?|for\s+example|such\s+as|see|cf\.?|compare|including)[\s,:]/i;
 
+/**
+ * Brackets that belong to an equation rather than to a sentence:
+ *   - right after an operator: "y = 1 + s (DFE)", "exp(−t/τ) × (ER)";
+ *   - glued to a symbol of one to three letters, a variable or a function
+ *     applied to an argument or subscript: "P(AB)", "E(HOMO)", "S(KL)",
+ *     "D(RD)", "ln(KD)". A hyphenated name ("anti-CD3(OKT3)") is not a symbol.
+ * Returns 'operator', 'symbol' or ''.
+ */
+function mathBracket(text, open) {
+    const before = text.slice(Math.max(0, open - 12), open);
+    if (/[=+\u2212\u00d7\u00b7\u00f7*\/^<>\u2264\u2265\u2248\u221d\u2211\u220f\u222b]\s*$/.test(before)) return 'operator';
+    if (/(?:^|[^\p{L}\p{N}\-\u2010\u2011.])\p{L}[\p{L}\p{N}]{0,2}['\u2032]?$/u.test(before)) return 'symbol';
+    return '';
+}
+
 /** Candidate definitions from brackets: forward, inside and reverse. */
 function bracketCandidates(text, add) {
     for (const g of bracketGroups(text)) {
         if (NOT_A_DEFINITION.test(g.content)) continue;
         const { whole, parts } = splitBracketContent(g.content);
         if (!whole) continue;
+        const math = mathBracket(text, g.open);
+        if (math === 'operator') continue;
         const first = parts[0], last = parts[parts.length - 1];
         // forward: long form (SF) / (SF, Fig. 1) / (MgAl2O4, PS) / (SF: ...)
         // "(SF: 20 mM Tris, ...)" gives the composition after the short form.
         const forward = new Set([whole, first, first.split(/:\s/)[0]]);
         if (parts.length > 1) forward.add(last);
         let window = null;
+        // A symbol's argument or subscript defines nothing; "SF(long form)"
+        // with the space lost in extraction is still read below.
+        if (math === 'symbol') forward.clear();
         for (const sf of forward) {
             if (!looksLikeShortForm(sf)) continue;
             if (window === null) window = windowBefore(text, g.open);
             add(sf, window, 'end', 'forward', g.open, whole);
         }
         // inside: (long form, SF)
-        if (parts.length > 1 && looksLikeShortForm(last)) {
+        if (!math && parts.length > 1 && looksLikeShortForm(last)) {
             const lf = parts.slice(0, -1).join(', ').replace(LEAD_IN, '');
             if (/\p{L}{3}/u.test(lf)) add(last, lf, 'both', 'inside', g.open);
         }

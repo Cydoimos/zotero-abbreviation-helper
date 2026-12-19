@@ -54,6 +54,28 @@ check('D: no numeric-fragment definition like "z 407"',
 check('D: every term contains a real word',
   d.every(p => /[A-Za-z]{3}/.test(p.term)));
 
+// Case F: brackets in equations define nothing. A bracket glued to a
+// variable holds its argument or subscript ("P(AB)", "E(HOMO)"), and one
+// right after an operator is part of the expression.
+const eqs = [
+  ['AB', 'The probability P(AB) = P(A)P(B) holds for independent events. P(AB) was computed.'],
+  ['HOMO', 'The orbital energy E(HOMO) is lower than the computed level E(HOMO) of the free ligand.'],
+  ['KL', 'The fitted landscape is given by the relative entropy S(KL) and the divergence S(KL) is minimised.'],
+  ['RD', 'The rotational diffusion coefficient D(RD) follows from the Stokes relation D(RD) = kT/8\u03c0\u03b7r3.'],
+  ['DFE', 'The fitness\nw = 1 + s (DFE)\nwas drawn from the distribution DFE, and DFE was gamma.']
+];
+for (const [sf, text] of eqs) {
+  const got = get(H._detectAbbreviations(text), sf);
+  check('F: no meaning for ' + sf + ' inside an equation', got === null, '-> ' + JSON.stringify(got));
+}
+// ...while ordinary definitions next to equations still count.
+const near = H._detectAbbreviations('The hazard ratio (HR) was estimated as HR = exp(\u03b2). HR was large. '
+  + 'Mean squared error (MSE) is MSE = (1/n) \u03a3 (yi \u2212 \u0177i)2 and MSE was low. '
+  + 'T cells were stained with anti-CD3(OKT3) and green fluorescent protein (GFP); GFP was bright.');
+check('F: a definition before an equation is kept', get(near, 'HR') === 'hazard ratio' && get(near, 'MSE') === 'Mean squared error',
+  JSON.stringify(near.map(p => p.abbr)));
+check('F: an ordinary bracketed definition is kept', get(near, 'GFP') === 'green fluorescent protein');
+
 // Case E: nothing in any output may exceed the hard cap.
 const all = [].concat(a, b, c, d);
 const over = all.filter(p => p.term.length > 160);
