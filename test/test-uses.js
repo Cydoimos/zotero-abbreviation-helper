@@ -93,6 +93,7 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
   let H = env.H;
   H.init({ id: 'x', version: '1', rootURI: 'r://' });
   await H._dictionariesReady;
+  H.hoverDelay = 0;   // what is shown; when is checked in test-fixes.js
   check('off for a new install, like database links: only meanings are on', H.usesEnabled === false
     && H.databaseLinksEnabled === false && H.hoverEnabled === true);
   H.usesEnabled = true;

@@ -1415,6 +1415,15 @@ var AbbreviationHelper = {
     // How long the pointer may spend heading for a tooltip with links before
     // the tooltip goes back to following the word under the pointer.
     CORRIDOR_MS: 350,
+    // Hover intent: a tooltip comes only once the pointer has rested on a
+    // word, moving slower than HOVER_SPEED (pixels per millisecond), for
+    // hoverDelay milliseconds. A pointer passing over a word on its way
+    // elsewhere brings nothing up. 0 shows the tooltip at once.
+    hoverDelay: 100,
+    HOVER_DELAYS: [0, 100, 250, 500],
+    HOVER_SPEED: 0.1,
+    HOVER_SAMPLE_MS: 50,
+    _intent: null,
 
     /**
      * Initialise the plugin.  Stores metadata and ensures we only
@@ -1588,6 +1597,9 @@ var AbbreviationHelper = {
         // to the same setting produce the same type.
         this.tooltipFontSize = Number(this._getPref('tooltipFontSize', this.tooltipFontSize)) || 12;
         this.tooltipTheme = oneOf('tooltipTheme', ['dark', 'light'], 'dark');
+        // Stored as a string by the pane's menulist, a number by the menu.
+        const delay = Number(this._getPref('hoverDelay', this.hoverDelay));
+        this.hoverDelay = this.HOVER_DELAYS.includes(delay) ? delay : 100;
     },
 
     // What can show a tooltip, as the settings store it: no key, or a key held.
@@ -2247,6 +2259,15 @@ var AbbreviationHelper = {
                     this._setPref('tooltipTheme', id);
                     this._resetHoverTooltips();
                 });
+            sep(lookPopup);
+            header(lookPopup, 'Show after the pointer rests');
+            radioGroup(lookPopup, 'abbrev-delay',
+                // Kept in step with the same list in settings.xhtml.
+                this._hoverDelayChoices(), Number(this.hoverDelay), (id) => {
+                    this.hoverDelay = id;
+                    this._setPref('hoverDelay', id);
+                    this._clearHoverIntent();
+                });
 
             /* ---- Correcting detections ---- */
             sep(rootPopup);
@@ -2512,6 +2533,7 @@ var AbbreviationHelper = {
         this._flushLibrary();
         this._stopAutoScanTimer();
         this._clearCorridor();
+        this._clearHoverIntent();
         this._cancelHoverHide();
     },
 
@@ -3145,7 +3167,7 @@ var AbbreviationHelper = {
             const click = (event) => this._onReaderClick(doc, event);
             const keydown = (event) => this._onReaderKeyDown(doc, event);
             const keyup = (event) => this._onReaderKeyUp(doc, event);
-            const blur = () => this._onReaderBlur(doc);
+            const blur = () => { this._clearHoverIntent(); this._onReaderBlur(doc); };
             // Key-up is listened for on the window only: it sees every key-up
             // the document does, so listening on both ran the handler twice.
             const keyTarget = doc.defaultView || doc;
@@ -3293,12 +3315,73 @@ var AbbreviationHelper = {
             return;
         }
         this._clearCorridor();
-        this._hoverAt(doc, x, y, event.target || null);
+        const target = event.target || null;
+        if (!(this.hoverDelay > 0)) {
+            this._clearHoverIntent();
+            this._hoverAt(doc, x, y, target);
+            return;
+        }
+        // Still on the word last hovered (its tooltip shown, or waiting for a
+        // key): follow it at once. Off any word: hide at once, as before.
+        const token = this._wordAtPoint(doc, x, y);
+        const state = this.lastHoverState;
+        if (!token || (state && state.doc === doc && state.token === token)) {
+            this._clearHoverIntent();
+            this._hoverAt(doc, x, y, target, token);
+            return;
+        }
+        // On another word: the tooltip for the last one goes, and the new
+        // one waits until the pointer rests (see _checkHoverIntent).
+        this.lastHoverState = null;
+        if (this._isHoverTooltipVisible(doc)) this._scheduleHoverHide(doc, 120);
+        this._trackHoverIntent(doc, x, y, target);
+    },
+
+    /**
+     * Follow the pointer until it rests: sampled every HOVER_SAMPLE_MS, it
+     * must move slower than HOVER_SPEED for hoverDelay in a row. A faster
+     * sample starts the wait again. Adapted from the hover-intent technique
+     * described at javascript.info/task/hoverintent.
+     */
+    _trackHoverIntent(doc, x, y, target) {
+        const p = this._intent;
+        if (p && p.doc === doc) {
+            p.x = x; p.y = y; p.target = target;
+            return;
+        }
+        this._clearHoverIntent();
+        this._intent = { doc, x, y, target, px: x, py: y, slow: 0, timer: null };
+        this._intent.timer = setTimeout(() => this._checkHoverIntent(), this._hoverSample());
+    },
+
+    _hoverSample() {
+        return Math.min(this.HOVER_SAMPLE_MS, this.hoverDelay);
+    },
+
+    _checkHoverIntent() {
+        const p = this._intent;
+        if (!p || this._stopped) return;
+        p.timer = null;
+        const ms = this._hoverSample();
+        const speed = Math.hypot(p.x - p.px, p.y - p.py) / ms;
+        p.slow = speed < this.HOVER_SPEED ? p.slow + ms : 0;
+        p.px = p.x; p.py = p.y;
+        if (p.slow >= this.hoverDelay) {
+            this._intent = null;
+            this._hoverAt(p.doc, p.x, p.y, p.target);
+            return;
+        }
+        p.timer = setTimeout(() => this._checkHoverIntent(), ms);
+    },
+
+    _clearHoverIntent() {
+        if (this._intent && this._intent.timer) clearTimeout(this._intent.timer);
+        this._intent = null;
     },
 
     /** Show, keep or hide the tooltip for whatever is under (x, y). */
-    _hoverAt(doc, x, y, target) {
-        const token = this._wordAtPoint(doc, x, y);
+    _hoverAt(doc, x, y, target, knownToken) {
+        const token = knownToken !== undefined ? knownToken : this._wordAtPoint(doc, x, y);
         if (!token) {
             this.lastHoverState = null;
             this._scheduleHoverHide(doc, 120);
@@ -3337,6 +3420,7 @@ var AbbreviationHelper = {
      * key or changing a setting later cannot bring it back at a stale place.
      */
     _forgetHover(doc) {
+        this._clearHoverIntent();
         this.lastHoverState = null;
         this._hideHoverTooltip(doc);
     },
@@ -3409,6 +3493,16 @@ var AbbreviationHelper = {
             { id: 'shift', label: hold('Shift') },
             { id: 'ctrl', label: hold(mac ? '\u2318 Command (or Control)' : 'Ctrl') },
             { id: 'alt', label: hold(mac ? '\u2325 Option' : 'Alt') }
+        ];
+    },
+
+    /** How long the pointer rests on a word before its tooltip comes. */
+    _hoverDelayChoices() {
+        return [
+            { id: 0, label: 'At once' },
+            { id: 100, label: 'Short pause' },
+            { id: 250, label: 'Medium pause' },
+            { id: 500, label: 'Long pause' }
         ];
     },
 
