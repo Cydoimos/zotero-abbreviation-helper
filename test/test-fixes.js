@@ -410,7 +410,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
 
     H.hoverDelay = 0;
     move(100, 100);
-    check('"At once" shows it immediately, as before', visible(doc));
+    check('"Instant" shows it immediately, as before', visible(doc));
     H.stop();
   }
   {
