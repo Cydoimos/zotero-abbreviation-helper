@@ -106,6 +106,10 @@ and choose **Ignore “…” (Abbreviation Helper)**. Ignored abbreviations are
 Meanings in the settings and under **Tools → Abbreviation Helper → Ignored
 Abbreviations**, where a click takes one back.
 
+![Right-clicking "Vol" in a paper's table and choosing Ignore "Vol" (Abbreviation Helper)](docs/ignore.gif)
+
+<sub>Paper shown: *IOVS* 55(7), 2014.</sub>
+
 **Use definitions from my other papers** (on by default) remembers the definitions in
 the papers you open and offers them for papers that use an abbreviation without
 defining it. Researchers tend to read many papers from one field, where an abbreviation
