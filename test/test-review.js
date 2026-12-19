@@ -219,6 +219,44 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     H._renderHoverFromState = render;
   }
 
+  // ---------- right-click in the reader: ignore the abbreviation ----------
+  {
+    const doc = makeDoc();
+    H._wordAtPoint = () => 'GFP';
+    H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' }]);
+    let registered = null, unregistered = null;
+    const ZR = { registerEventListener(type, fn, id) { registered = { type, fn, id }; },
+      unregisterEventListener(type, fn) { unregistered = { type, fn }; } };
+    sb.Zotero.Reader = ZR;
+    check('the reader\'s context menu is joined', H.registerReaderMenu() && registered.type === 'createViewContextMenu');
+
+    const items = [];
+    const menu = () => registered.fn({ reader: {}, params: {}, append: (...a) => items.push(...a) });
+    H._onReaderMouseMove(doc, { clientX: 20, clientY: 20, target: null });
+    H._onReaderContextMenu(doc, { clientX: 20, clientY: 20 });
+    check('right-clicking hides the tooltip', tip(doc).style.display === 'none');
+    menu();
+    check('the menu offers to ignore the abbreviation under the pointer',
+      items.length === 1 && items[0].label === 'Ignore \u201cGFP\u201d (Abbreviation Helper)', items.map(i => i.label).join());
+    items[0].onCommand();
+    await wait(40);
+    check('choosing it adds it to the ignore list', H._ignoreList().includes('GFP'), H._ignoreList().join());
+
+    items.length = 0;
+    H._wordAtPoint = () => 'cells';
+    H._onReaderContextMenu(doc, { clientX: 30, clientY: 30 });
+    menu();
+    check('a word without a meaning adds nothing to the menu', items.length === 0);
+    items.length = 0;
+    menu();
+    check('nor does a menu opened without a right-click on a word', items.length === 0);
+
+    H.unregisterReaderMenu();
+    check('it leaves the menu on shutdown', unregistered && unregistered.fn === registered.fn);
+    delete sb.Zotero.Reader;
+    await H._stopIgnoring('GFP');
+  }
+
   // ---------- the Settings pane ----------
   {
     const css = fs.readFileSync(SRC_DIR + '/settings.css', 'utf8');
