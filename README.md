@@ -42,10 +42,6 @@ is switched on and off on its own and appears the same way: while you point at a
 while you hold a key over it (you choose which), and it goes when you move away or let go
 of the key.
 
-A tooltip waits until the pointer rests on the word for a moment, so moving the pointer
-across the page brings nothing up. **Show after the pointer rests** under Appearance sets
-how long: Instant, or a short (100 ms, the default), medium (250 ms) or long (500 ms) pause.
-
 Tooltips that appear at the same moment, because they share a key or need none, are one
 tooltip. Set all three to the same key to see everything about a word at once.
 
