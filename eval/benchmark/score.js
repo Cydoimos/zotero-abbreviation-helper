@@ -2,7 +2,7 @@
 /*
  * Scores the detector against the benchmark labels in labels/<set>/.
  *
- *   node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors]
+ *   node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors] [--some]
  *
  * What it prints
  *   listed      the labelled short forms the detector lists, with any meaning
@@ -20,14 +20,15 @@
  *
  * To score an older version, give its src folder. On the test set only totals
  * are printed: its errors must not steer the detector, which is what the dev
- * set is for. --errors writes the dev errors to errors-dev.json.
+ * set is for. --errors writes the dev errors to errors-dev.json. Every paper of
+ * the set has to be there; --some goes on without those that are not.
  */
 const fs = require('fs'), path = require('path');
-const { loadDetector, loadPapers, scorePaper } = require('./scoring.js');
+const { loadDetector, loadPapers, scorePaper, isRight } = require('./scoring.js');
 
 const [set, textDir, src] = process.argv.slice(2).filter(a => !a.startsWith('--'));
 if (!['dev', 'test'].includes(set) || !textDir) {
-  console.log('usage: node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors]');
+  console.log('usage: node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors] [--some]');
   process.exit(1);
 }
 if (!fs.existsSync(path.join(textDir, 'papers.json'))) {
@@ -36,8 +37,7 @@ if (!fs.existsSync(path.join(textDir, 'papers.json'))) {
   process.exit(1);
 }
 const detect = loadDetector(src);
-const { papers, missing } = loadPapers(set, textDir);
-if (!papers.length) { console.log('None of the ' + set + ' papers is in ' + textDir + '.'); process.exit(1); }
+const papers = loadPapers(set, textDir);
 
 const scored = papers.map(({ labels, text }) => Object.assign({ name: labels.journal || labels.doi }, scorePaper(labels, detect(text))));
 const results = scored.flatMap(p => p.results);
@@ -45,12 +45,12 @@ const count = (list, ...grades) => list.filter(r => grades.includes(r.grade)).le
 const pc = (a, b) => (b ? (100 * a / b).toFixed(1) + ' %' : '-').padStart(7);
 
 function report(name, list) {
-  const listed = list.filter(r => r.output), right = count(listed, 'exact', 'close');
+  const listed = list.filter(r => r.output), right = listed.filter(r => isRight(r.grade)).length;
   console.log('  ' + name.padEnd(22) + String(list.length).padStart(5) + ' labels   listed ' + pc(listed.length, list.length)
     + '   right ' + pc(right, listed.length) + '   both ' + pc(right, list.length)
     + '   (exact ' + count(listed, 'exact') + ', close ' + count(listed, 'close') + ', partial ' + count(listed, 'partial') + ', wrong ' + count(listed, 'wrong') + ')');
 }
-console.log('\n' + set + ' set: ' + papers.length + ' papers' + (missing.length ? ' (' + missing.length + ' without text, skipped)' : '') + '\n');
+console.log('\n' + set + ' set: ' + papers.length + ' papers\n');
 const never = results.filter(r => r.kind === 'undefined'), blind = never.filter(r => !r.label.recon);
 report('defined in the paper', results.filter(r => r.kind === 'defined'));
 report('never defined', never);

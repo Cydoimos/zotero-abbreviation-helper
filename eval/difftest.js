@@ -1,29 +1,26 @@
 'use strict';
-// Compares the FULL detector output of two versions across the whole corpus.
-// Used to prove a refactor is behaviour-preserving.
-//   node eval/difftest.js <src folder A> <src folder B>
-const fs=require('fs'),path=require('path');
-const {loadPlugin}=require('../test/load-plugin.js');
-const ROOT=path.join(__dirname,'..');
-const dicts=require(path.join(ROOT,'src/data/abbreviations.json'));
-const gold=require('./gold-standard.json');
-function load(src){const H=loadPlugin({Zotero:{debug(){}},console},src);
- H.dictionaries={staticDefs:dicts.staticDefs,commonKnownDefs:dicts.commonKnownDefs,pubmed:require(path.join(ROOT,'src/data/glossary.json'))};return H;}
-const A=load(process.argv[2]), B=load(process.argv[3]);
-let diffs=0, totalA=0, totalB=0;
-for(const paper of gold.papers){
-  const t=fs.readFileSync(path.join(ROOT,paper.file),'utf8');
-  const a=A._detectAbbreviations(t), b=B._detectAbbreviations(t);
-  totalA+=a.length; totalB+=b.length;
-  const ma=new Map(a.map(p=>[p.abbr,p.term])), mb=new Map(b.map(p=>[p.abbr,p.term]));
-  const keys=new Set([...ma.keys(),...mb.keys()]);
-  const local=[];
-  for(const k of keys){
-    if(!mb.has(k)) local.push('  -'+k+' => '+String(ma.get(k)).slice(0,50));
-    else if(!ma.has(k)) local.push('  +'+k+' => '+String(mb.get(k)).slice(0,50));
-    else if(ma.get(k)!==mb.get(k)) local.push('  ~'+k+'\n      A: '+String(ma.get(k)).slice(0,60)+'\n      B: '+String(mb.get(k)).slice(0,60));
-  }
-  if(local.length){ diffs+=local.length; console.log('### '+paper.name.split(' - ')[0]); console.log(local.join('\n')); }
-}
-console.log('\noutputs A='+totalA+'  B='+totalB+'   differences: '+diffs);
-console.log(diffs===0 ? 'IDENTICAL — refactor is behaviour-preserving' : 'BEHAVIOUR CHANGED');
+/*
+ * Compares everything two versions of the detector list, to prove that a change
+ * leaves detection as it was, or to see what it does. Do not read the test
+ * papers' differences while tuning: give the folder of the dev papers.
+ *
+ *   node eval/difftest.js <src folder A> <src folder B> <folder with .txt files>
+ */
+const fs = require('fs'), path = require('path');
+const { loadDetector } = require('./benchmark/scoring.js');
+const [a, b, texts] = process.argv.slice(2);
+if (!texts) { console.log('usage: node eval/difftest.js <src folder A> <src folder B> <folder with .txt files>'); process.exit(1); }
+
+const A = loadDetector(a), B = loadDetector(b), files = fs.readdirSync(texts).filter(f => f.endsWith('.txt')).sort();
+const listed = pairs => new Map(pairs.map(p => [p.abbr, p.term + ' [' + p.certainty + ']']));
+let outputs = 0, differences = 0;
+files.forEach((file, i) => {
+  const text = fs.readFileSync(path.join(texts, file), 'utf8'), before = listed(A(text)), after = listed(B(text));
+  outputs += after.size;
+  const lines = [...new Set([...before.keys(), ...after.keys()])].filter(sf => before.get(sf) !== after.get(sf))
+    .map(sf => '  ' + sf + '\n    A: ' + (before.get(sf) || '-') + '\n    B: ' + (after.get(sf) || '-'));
+  if (lines.length) console.log('Text ' + (i + 1) + '\n' + lines.join('\n'));
+  differences += lines.length;
+});
+console.log(files.length + ' texts, ' + outputs + ' outputs, ' + differences + ' differences');
+process.exitCode = differences ? 1 : 0;

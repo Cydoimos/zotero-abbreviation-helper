@@ -8,8 +8,8 @@ texts from Zotero and score the plugin against the labels.
 ## The two sets
 
 - **dev**: for working on the detector; measure on it as often as you like.
-  It holds the 22 papers already labelled in `../gold-standard.json` (the
-  detector was tuned on them) plus 14 papers from the author's library, at
+  It holds the 22 papers of the first benchmark (the detector was tuned on
+  them) plus 14 papers from the author's library, at
   most 2 per journal, research articles and reviews mixed: 36 in all.
 - **test**: 39 open-access papers drawn at random from 37 journals, 21
   publishers and fields from microbiology to physics, plus one medRxiv and one
@@ -56,15 +56,23 @@ plugin sees, from Zotero's own PDF worker, unlike the old `pdftotext` corpus.
 ## Reading the figures
 
 - **listed**: the labelled abbreviations the plugin lists, whatever meaning it gives them.
-- **right**: of those, the ones whose meaning is *exact* (the same words) or *close* (one
-  harmless word more, or another order). One word that makes another thing of it, such as
-  receptor or inhibitor, or a number, counts as *partial*, not as right.
+- **right**: of those, the ones whose meaning is *exact* (the same words) or *close* (another
+  order, or one word more that only says what kind of thing it is: protein, disease, cell,
+  family, type). Any other word more or less makes it *partial*, which is not right: insulin
+  resistance is not insulin. This also counts some that are the same in other words
+  (localization signal for localization sequence) as not right.
 - **both**: the share of all labels that are listed with the right meaning.
 - **not in the labels**: outputs that are neither labelled nor on a paper's ignore list. Some
   are right, some are not. Outputs on an ignore list are counted apart; their meanings are
   not checked.
 
-One output answers one label, and a singular and a plural labelled apart are one label.
+One output answers one label: the one written the same, if there is one. A singular and a
+plural labelled apart are one label if they mean the same. CN (cranial nerve) and CNS (central
+nervous system) are two.
+
+Every paper of a set has to be there, or the scripts stop and name those that are missing;
+`--some` goes on without them. These rules were made stricter in December 2026, after an
+outside review, before the figures in the main README were run again for both versions.
 
 The labels are frozen: since version 2.3.0 nothing is added to them or to the ignore lists
 because the plugin lists it. The next release should get a fresh test set, since the results

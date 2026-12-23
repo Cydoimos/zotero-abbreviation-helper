@@ -16,7 +16,14 @@ function makeEl(tag, doc) {
   return {
     tagName: tag, id: '', parentNode: null, childNodes: [],
     _attrs: {}, _listeners: {},
-    setAttribute(k, v) { this._attrs[k] = String(v); if (k === 'id') this.id = String(v); },
+    /* Up to Zotero 10 only "true" counts, from 11 on being there does, so a
+     * "false" would be read as off by one and as on by the other. */
+    setAttribute(k, v) {
+      if (/^(checked|disabled|hidden)$/.test(k) && String(v) !== 'true') throw new Error(k + '="' + v + '" means different things in different versions of Zotero');
+      this._attrs[k] = String(v);
+      if (k === 'id') this.id = String(v);
+    },
+    removeAttribute(k) { delete this._attrs[k]; },
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
     appendChild(c) { c.parentNode = this; this.childNodes.push(c); if (c.id) doc._store[c.id] = c; return c; },
     removeChild(c) { this.childNodes = this.childNodes.filter(x => x !== c); c.parentNode = null; return c; },
@@ -34,7 +41,8 @@ function makeEl(tag, doc) {
     click() {
       const type = this.getAttribute('type');
       if (type === 'checkbox') {
-        this.setAttribute('checked', this.getAttribute('checked') === 'true' ? 'false' : 'true');
+        if (this.getAttribute('checked') === 'true') this.removeAttribute('checked');
+        else this.setAttribute('checked', 'true');
       } else if (type === 'radio') {
         this.setAttribute('checked', 'true');
       }
@@ -63,6 +71,7 @@ function makeEnv(files, prefs) {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
     async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+    async copy(from, to) { FS[to] = FS[from]; },
     async writeUTF8(p, s) { FS[p] = s; }
   };
   const sb = {
@@ -182,8 +191,8 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   radiosIn(links, 'abbrev-db-mod').find(c => /Shift/.test(c.label)).click();
   check('choosing a key switches it on, with that key', H.databaseLinksEnabled === true
     && H.databaseLinksModifier === 'shift' && env.P.get('extensions.abbreviation-helper.databaseLinksEnabled') === true);
-  check('and its options become available', dbMenu.getAttribute('disabled') === 'false'
-    && onAbbr.getAttribute('disabled') === 'false');
+  check('and its options become available', dbMenu.getAttribute('disabled') === null
+    && onAbbr.getAttribute('disabled') === null);
   check('and links work', !!H._lookupDatabaseLinks('EGFR'));
   radiosIn(links, 'abbrev-db-mod')[0].click();
   check('Off switches it off again, keeping the key for next time', H.databaseLinksEnabled === false
@@ -199,13 +208,13 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   radiosIn(meanings, 'abbrev-tooltip-mod').find(c => c.label === 'Always').click();
   check('and on again', H.hoverEnabled === true && H.tooltipModifier === 'none');
   const others = findByLabel(meanings, 'Also from my other libraries, such as group libraries');
-  check('other libraries are used at first', others.getAttribute('checked') === 'true' && others.getAttribute('disabled') === 'false');
+  check('other libraries are used at first', others.getAttribute('checked') === 'true' && others.getAttribute('disabled') === null);
   findByLabel(meanings, 'Use definitions from my other papers').click();
   check('that choice waits while other papers are not used', others.getAttribute('disabled') === 'true' && H.useOtherLibraries === true);
   findByLabel(meanings, 'Use definitions from my other papers').click();
   others.click();
-  check('and can be switched off', others.getAttribute('disabled') === 'false' && H.useOtherLibraries === false
-    && others.getAttribute('checked') === 'false');
+  check('and can be switched off', others.getAttribute('disabled') === null && H.useOtherLibraries === false
+    && others.getAttribute('checked') === null);
   others.click();
 
   // ---------- 7. the Databases submenu reflects the file, not startup ----------
@@ -236,9 +245,9 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   uniprot.click();
   check('clicking it disables it', enabledNames().indexOf('UniProt') === -1,
     enabledNames().join(','));
-  check('and the checkbox shows unchecked', uniprot.getAttribute('checked') === 'false');
+  check('and the checkbox shows unchecked', uniprot.getAttribute('checked') === null);
   check('it stays off when the menu is reopened',
-    (dbPopup.fire('popupshowing'), findByLabel(dbPopup, 'UniProt').getAttribute('checked') === 'false'));
+    (dbPopup.fire('popupshowing'), findByLabel(dbPopup, 'UniProt').getAttribute('checked') === null));
 
   findByLabel(dbPopup, 'UniProt').click();
   check('clicking again re-enables it', enabledNames().indexOf('UniProt') !== -1,
@@ -254,7 +263,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
     [{ group: 'Chemical/drug databases', label: 'ChEMBL', url: 'https://x/{q}', enabled: false }]);
   dbPopup.fire('popupshowing');
   check('a database disabled in the file starts unchecked',
-    findByLabel(dbPopup, 'ChEMBL').getAttribute('checked') === 'false');
+    findByLabel(dbPopup, 'ChEMBL').getAttribute('checked') === null);
   findByLabel(dbPopup, 'ChEMBL').click();
   check('and can still be switched on from the menu',
     enabledNames().indexOf('ChEMBL') !== -1, enabledNames().join(','));
@@ -293,7 +302,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   check('a key chosen elsewhere is the one ticked', /Alt|Option/.test(pickedNow('2 · Database Links', 'abbrev-db-mod')),
     pickedNow('2 · Database Links', 'abbrev-db-mod'));
   check('greying re-syncs on open', findByLabel(popupOf(findByLabel(root, '2 · Database Links')), 'Databases')
-    .getAttribute('disabled') === 'false');
+    .getAttribute('disabled') === null);
   H._setPref('hoverEnabled', true);
   H._setPref('databaseLinksModifier', 'shift');
   rootPopup.fire('popupshowing', { target: rootPopup });

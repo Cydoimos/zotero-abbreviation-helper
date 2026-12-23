@@ -73,26 +73,25 @@ var AbbrevSettings = {
         if (el) el.textContent = n ? 'Learned from ' + n + (n === 1 ? ' paper' : ' papers') + ' so far.' : 'Nothing learned yet.';
         // Nothing learned, nothing to forget. What was learned can be
         // forgotten at any time, also while meanings are off.
-        this._setDisabled('abbrev-settings-library-forget', !n);
+        const failed = !!(H && H.forgetFailed);
+        this._setDisabled('abbrev-settings-library-forget', !n && !failed);
+        this._error('abbrev-settings-library-error', failed ? 'They are no longer used, but their file could not be deleted: '
+            + 'library-definitions.json, next to your abbreviations file. Press the button again to try once more.' : '');
     },
 
     _forgetLibrary() {
         const H = this.helper;
         if (!H || !H._forgetLibrary) return;
         const n = H._libraryPaperCount ? H._libraryPaperCount() : 0;
-        const question = 'Forget the definitions learned from ' + n + (n === 1 ? ' paper' : ' papers')
-            + '? Papers you open from now on are learned from again while the setting is on.';
-        this._error('abbrev-settings-library-error', '');
+        const question = n ? 'Forget the definitions learned from ' + n + (n === 1 ? ' paper' : ' papers')
+            + '? Papers you open from now on are learned from again while the setting is on.'
+            : 'Delete the file with the definitions learned before?';
         let ok = false;
         try { ok = Services.prompt.confirm(this.doc.defaultView, 'Abbreviation Helper', question); }
         catch (e) { this._log('No confirmation dialog: ' + e); }
         if (!ok) return;
         Promise.resolve(H._forgetLibrary())
-            .catch(e => {
-                this._log('Could not delete the learned definitions: ' + e);
-                this._error('abbrev-settings-library-error', 'They are no longer used, but their file could not be deleted: '
-                    + 'library-definitions.json, next to your abbreviations file. Delete it while Zotero is closed.');
-            })
+            .catch(e => this._log('Could not delete the learned definitions: ' + e))
             .then(() => this._showLibraryCount());
     },
 
@@ -304,15 +303,9 @@ var AbbrevSettings = {
                 // checkboxes in the pane and follows Zotero's theme.
                 const cb = this.doc.createXULElement('checkbox');
                 cb.setAttribute('native', 'true');
-                cb.checked = H._isDatabaseOn(db);
-                cb.setAttribute('checked', cb.checked ? 'true' : 'false');
+                if (H._isDatabaseOn(db)) cb.setAttribute('checked', 'true');
                 cb.addEventListener('command', () => {
-                    // The live property is authoritative; the attribute is only
-                    // what the pane was built with and may be stale.
-                    const nowOn = (typeof cb.checked === 'boolean')
-                        ? cb.checked
-                        : cb.getAttribute('checked') === 'true';
-                    try { H._setDatabaseEnabled(db.label, nowOn); }
+                    try { H._setDatabaseEnabled(db.label, cb.checked); }
                     catch (e) { this._log('Could not toggle ' + db.label + ': ' + e); }
                 });
                 boxCell.appendChild(cb);
@@ -424,7 +417,7 @@ var AbbrevSettings = {
         const el = this._byId(id);
         if (!el) return;
         el.textContent = text || '';
-        el.setAttribute('hidden', text ? 'false' : 'true');
+        el.hidden = !text;
     },
 
     // Each tooltip's switch, with its "Show:" choice on the same line and
@@ -449,7 +442,6 @@ var AbbrevSettings = {
             for (const id of dependentIds) {
                 const dependent = this._byId(id);
                 if (!dependent) continue;
-                dependent.setAttribute('disabled', on ? 'false' : 'true');
                 // Greyed out once, not again inside a part that already is.
                 dependent.style.opacity = on || master.disabled ? '' : '0.5';
                 for (const control of this._controlsIn(dependent)) control.disabled = !on;
@@ -473,10 +465,10 @@ var AbbrevSettings = {
 };
 
 /*
- * Start without depending on the root element's `onload`. Zotero may run this
- * script before or after inserting the markup, and an inline handler that
- * never fires is exactly what left every control dead in 1.5.0. init() is
- * idempotent, so the onload attribute and this loop cannot collide.
+ * Start as soon as the markup is there: Zotero may run this script before or
+ * after inserting it. An `onload` in the markup would not do: Zotero 11 does not
+ * run handlers written there, and one that never fires left every control dead
+ * in 1.5.0.
  */
 (function startAbbrevSettings() {
     try {

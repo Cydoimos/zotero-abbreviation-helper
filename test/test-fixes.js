@@ -28,6 +28,7 @@ function makeEnv(opts) {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
     async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT ' + p); return FS[p]; },
+    async copy(from, to) { FS[to] = FS[from]; },
     async writeUTF8(p, s, o) { writes.push({ p, o }); FS[p] = s; }
   };
   const items = new Map();
@@ -77,6 +78,12 @@ async function started(env) {
 }
 
 /* A minimal reader page: enough DOM for the tooltip code. */
+/** A page showing paper 1, as every page with listeners belongs to a reader. */
+function makePage(H) {
+  const doc = makeDoc();
+  H._docReader.set(doc, { itemID: 1 });
+  return doc;
+}
 function makeDoc() {
   const store = {};
   let created = 0;
@@ -306,7 +313,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
   {
     const env = makeEnv({});
     const H = await started(env);
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' }]);
     H.databaseLinksEnabled = false;
     H.hoverDelay = 0;   // what is shown; when, under "hover intent" below
@@ -377,7 +384,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     const env = makeEnv({});
     const H = await started(env);
     H.dictionaries = Object.assign({}, H.dictionaries, { databases: bundled.databases });
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._setActiveHoverPairs(1, [{ abbr: 'EGFR', term: 'epidermal growth factor receptor' }]);
     H.databaseLinksEnabled = true;
     H.databaseLinksModifier = 'none';
@@ -401,7 +408,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
   {
     const env = makeEnv({});
     const H = await started(env);
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' },
       { abbr: 'RFP', term: 'red fluorescent protein' }]);
     H.databaseLinksEnabled = false;
@@ -474,7 +481,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     // A tooltip left in a reader page by an earlier version is replaced.
     const env = makeEnv({});
     const H = await started(env);
-    const doc = makeDoc();
+    const doc = makePage(H);
     const old = doc.createElement('div');
     old.id = 'abbreviation-helper-tooltip';
     doc.body.appendChild(old);
@@ -486,8 +493,9 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     // Listener bookkeeping.
     const env = makeEnv({});
     const H = await started(env);
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._getReaderDocuments = () => [doc];
+    H._openReaders = () => [{ itemID: 1, _iframeWindow: {} }];
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' }]);
     H._installHoverForAllWindows();
     H._installHoverForAllWindows();
@@ -506,13 +514,14 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     const env = makeEnv({});
     const H = await started(env);
     const page = (...present) => {
-      const doc = makeDoc();
+      const doc = makePage(H);
       doc.querySelector = sel => sel.split(',').some(s => present.includes(s.trim())) ? {} : null;
       return doc;
     };
     const pdfView = page('.textLayer'), readingMode = page('#sdt-content.sdt-pdf'),
       snapshotMode = page('#sdt-content'), chrome = page();
     H._getReaderDocuments = () => [pdfView, readingMode, snapshotMode, chrome];
+    H._openReaders = () => [{ itemID: 1, _iframeWindow: {} }];
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' }]);
     H._installHoverForAllWindows();
     const attached = doc => H.hoverDocs.some(rec => rec.doc === doc);

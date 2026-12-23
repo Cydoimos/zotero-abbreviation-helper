@@ -13,7 +13,7 @@ name under the pointer, and list where any word is used in the paper, so you can
 its first use.
 
 Works on **macOS, Windows and Linux**. Requires **Zotero 7 or newer**
-(tested on Zotero 10.0.1).
+(tested in Zotero 7, 8, 9, 10 and 11).
 
 ---
 
@@ -34,7 +34,7 @@ Works on **macOS, Windows and Linux**. Requires **Zotero 7 or newer**
 
 Open a PDF in the Zotero reader. The plugin scans it in the background. Only the PDF in
 the reader tab you are looking at is scanned, and switching tabs switches the meanings
-with it. Everything also works in Zotero 10's Reading Mode for PDFs.
+with it. Everything also works in Zotero's Reading Mode for PDFs.
 
 The plugin shows three kinds of tooltips: **meanings**, **database links** and **where a
 word is used**. Only meanings are on at first; switch the others on in the settings. Each
@@ -118,6 +118,8 @@ the papers you open and offers them for papers that use an abbreviation without
 defining it. Researchers tend to read many papers from one field, where an abbreviation
 usually means the same thing. A meaning from your library is only used when the paper
 mentions what it is about, and never where the paper defines the abbreviation itself.
+Not learned is a definition whose letters do not fit, or one of an abbreviation to which
+the paper gives two meanings.
 Papers in other Zotero libraries, such as group libraries, count too; untick **Also from
 my other libraries** to use only those in the same library as the paper you are reading.
 Turning the setting off stops both remembering and using. **Forget learned definitions**,
@@ -187,13 +189,16 @@ entries stay easy to find and you still receive improvements to the shipped defa
   without its hyphens (`IL6`), `{raw}` the name with them (`IL-6`). A non-empty list here
   **replaces** the built-in databases.
 
-A database address has to start with `https://` or `http://`.
+A database address has to be a web address, starting with `https://` or `http://`, without a
+user name or password in it.
 
 The file must be valid JSON, so it cannot contain comments. If it has a mistake, the
 plugin says so in the settings pane, leaves the file untouched, and uses only the
 built-in dictionary until you fix it. If only a part of it cannot be understood, the pane
 names that part and the rest is used. Before every change it makes, the plugin keeps the
-last version beside the file, as `abbreviations.json.bak`. To start over, delete both.
+last version beside the file, as `abbreviations.json.bak`; without that copy, it changes
+nothing. So something you have just removed is still in the copy until the next change. To
+start over, delete both. A change you save in a text editor at the same moment is kept.
 
 Use **Reload from file** in the settings pane (or **Reload Abbreviations File** in the
 Tools menu) after editing; no restart required.
@@ -280,15 +285,17 @@ Measured with the benchmark in `eval/benchmark/`, which has its own labelling ru
 
 | | dev (36 papers) | test (39 papers) |
 |---|---|---|
-| Defined in the paper: listed | 91.9 % | 91.3 % (87.3–94.8) |
-| … with the right meaning, of those listed | 95.2 % | 95.5 % (93.5–97.4) |
-| Never defined: listed, through the glossaries | 95.0 % | 76.5 % (67.7–84.2) |
-| … with the right meaning, of those listed | 98.4 % | 96.9 % (93.9–99.2) |
-| Listed, but not in the reference labels | 1.8 % | 6.6 % (4.0–9.5) |
+| Defined in the paper: listed | 91.7 % | 91.2 % (87.2–94.7) |
+| … with the right meaning, of those listed | 93.4 % | 94.4 % (91.7–97.1) |
+| Never defined: listed, through the glossaries | 95.0 % | 75.6 % (67.0–83.1) |
+| … with the right meaning, of those listed | 97.6 % | 96.9 % (93.9–99.2) |
+| Listed, but not in the reference labels | 2.2 % | 6.9 % (4.0–10.2) |
 
-The ranges are 95 % intervals from resampling papers. Taken together, 87 % of the
-abbreviations the test papers define, and 74 % of those they do not, are listed with the
-right meaning; with version 2.2.0 it was 85 % and 51 %. The dev figures flatter this
+The ranges are 95 % intervals from resampling papers. Taken together, 86 % of the
+abbreviations the test papers define, and 73 % of those they do not, are listed with the
+right meaning; with version 2.2.0 it is 84 % and 51 %. Right means in the same words: a
+meaning with a word too many or too few does not count, unless the extra word only names
+the kind ("protein", "disease"). The dev figures flatter this
 version: the curated glossary was extended from dev misses, and the dev labels were checked
 against this detector's output.
 
@@ -320,14 +327,15 @@ this one does:
 - The plugin makes **no network requests at all** during normal use. The only
   network activity is Zotero's own periodic check of `update_url`, and a request
   to a database site when *you* click one of its links.
-- It writes two files, both in `<Zotero data directory>/abbreviation-helper/`: your
-  settings file, `abbreviations.json`, and `library-definitions.json`, the
+- It writes three files, all in `<Zotero data directory>/abbreviation-helper/`: your
+  settings file, `abbreviations.json`; its last version, `abbreviations.json.bak`, which
+  still holds what your latest change removed; and `library-definitions.json`, the
   abbreviations and meanings defined in the papers you opened (with each paper's
   Zotero item key), used by **Use definitions from my other papers**. Nothing else
-  from your papers is stored. Both are written through a temporary file that then takes
+  from your papers is stored. The first and the last are written through a temporary file that then takes
   their place, so a crash cannot leave them half-written; if that fails, the change is not
   saved and the old file stays. Turning **Use definitions from my other papers** off keeps
-  the second file until you press **Forget learned definitions**.
+  the last one until you press **Forget learned definitions**.
 
 ## Development
 
@@ -370,12 +378,11 @@ node test/test-structure.js  # the layout above: the list, the order, who change
 node eval/benchmark/score.js dev <dir>   # accuracy on the benchmark (needs the texts)
 node eval/benchmark/intervals.js dev <dir>   # 95 % intervals, and old-vs-new differences
 node eval/glossary/reliability.js <dir>      # how often the PubMed glossary is right, by its score
-node eval/score.js           # accuracy against the older gold standard (needs a corpus)
-node eval/difftest.js A B    # prove a change leaves detection unchanged
+node eval/difftest.js <src A> <src B> <dir>  # what a change does to what is listed
 ```
 
-`score.js`, `intervals.js` and `difftest.js` can also run another version of the plugin:
-give them its `src` folder.
+`score.js` and `intervals.js` can also run another version of the plugin: give them its
+`src` folder. Both stop if a paper of the set is missing.
 
 ### A note on the Tools menu
 
@@ -393,11 +400,6 @@ checkable items.
 The paper texts are copyrighted and are **not** included here. Export them from
 Zotero as described in `eval/benchmark/README.md`, then run
 `node eval/benchmark/score.js dev|test <folder with the texts>`.
-
-The older gold standard, `eval/gold-standard.json` (22 papers, now part of the
-dev set), is still run by `./build.sh --check` when its `corpus/` folder is
-present: download the papers, run `pdftotext` on each into `corpus/` using the
-filename in the `file` field, then run `node eval/score.js`.
 
 ## Building
 

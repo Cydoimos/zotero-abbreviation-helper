@@ -17,7 +17,7 @@ Object.assign(AbbreviationHelper, {
 
     /**
      * Every open reader, in a tab or in a window. Zotero keeps them in a list
-     * without a public name, the same in every version from 7 to 10; null
+     * without a public name, the same in every version from 7 to 11; null
      * should it ever be missing.
      */
     _openReaders() {
@@ -61,16 +61,24 @@ Object.assign(AbbreviationHelper, {
     /**
      * Put the meanings of the paper a page shows in use. False while that
      * paper has not been read: it is then read, and nothing is shown until it
-     * is, rather than what the abbreviation means in another paper.
+     * is, rather than what the abbreviation means in another paper. False also
+     * for a page whose paper is not known.
      */
     _useMeaningsOf(doc) {
         const reader = this._docReader.get(doc);
         const itemID = reader ? reader.itemID : null;
-        if (itemID == null || itemID === this.activeHoverItemID) return true;
+        if (itemID == null) return false;
+        if (itemID === this.activeHoverItemID) return true;
         const known = this.cache.get(itemID);
         if (known) this._setActiveHoverPairs(itemID, known.pairs);
-        else this._readPaper(itemID).catch(e => this.log('Could not read the paper under the pointer: ' + e));
+        this._readPaper(itemID).catch(e => this.log('Could not read the paper under the pointer: ' + e));
         return !!known;
+    },
+
+    /** The Zotero window a page is shown in, if it is known. */
+    _windowOf(doc) {
+        const reader = doc && this._docReader.get(doc);
+        return (reader && reader._window) || null;
     },
 
     /** Is the pointer on the paper in use, in a reader other than the selected tab? */
@@ -94,16 +102,11 @@ Object.assign(AbbreviationHelper, {
         this._pruneHoverDocs();
         let windows = [];
         try { windows = Zotero.getMainWindows(); } catch (e) { windows = []; }
-        const readers = this._openReaders();
         for (const win of windows) {
-            try {
-                this._followKeysIn(win);
-                // Without the list of readers, every frame of the window is
-                // looked at, and pages are taken to show the selected tab.
-                if (!readers) this._installHoverIn(this._getReaderDocuments(win), null);
-            } catch (e) { this.log('Failed to install hover in window: ' + e); }
+            try { this._followKeysIn(win); } catch (e) { this.log('Failed to follow the keys in a window: ' + e); }
         }
-        for (const reader of readers || []) {
+        // Without the list of readers, there is still the one in the selected tab.
+        for (const reader of this._openReaders() || [this._activeReader()].filter(Boolean)) {
             try {
                 if (!reader._iframeWindow) continue;        // still opening
                 if (reader._window) this._followKeysIn(reader._window);
@@ -112,12 +115,28 @@ Object.assign(AbbreviationHelper, {
         }
     },
 
+    /**
+     * The same for the tab just selected, as soon as its page is drawn, which
+     * takes a moment when it was only now opened. The timer would attach the
+     * listeners too, but up to 2.5 s later.
+     */
+    async _installHoverOnceDrawn() {
+        const reader = this._activeReader();
+        const drawn = () => this.hoverDocs.some(rec => this._docReader.get(rec.doc) === reader);
+        for (let tries = 0; reader && tries < 50 && !this._stopped && this._activeReader() === reader; tries++) {
+            this._installHoverForAllWindows();
+            if (drawn()) return;
+            await new Promise(resolve => setTimeout(resolve, 200));
+        }
+    },
+
     _installHoverIn(docs, reader) {
         for (let doc of docs) {
             if (!doc || !doc.body) continue;
-            if (reader) this._docReader.set(doc, reader);
+            this._docReader.set(doc, reader);
             if (this.hoverDocs.some(rec => rec.doc === doc)) continue;
             if (!this._showsPdfText(doc)) continue;
+            this._dropIfReplaced(reader.itemID).catch(e => this.log('Could not check the file of a paper: ' + e));
             const move = (event) => this._onReaderMouseMove(doc, event);
             const out = (event) => this._onReaderMouseLeave(doc, event);
             const scroll = (event) => this._onReaderScroll(doc, event);
@@ -161,7 +180,7 @@ Object.assign(AbbreviationHelper, {
         const down = (event) => {
             if (!event) return;
             if (this.MODIFIER_KEYS[event.key]) this._onModifierKey(null, event, true);
-            else this._chooseByNumber(event);
+            else this._chooseByNumber(event, window);
         };
         const up = (event) => this._onReaderKeyUp(null, event);
         try {
@@ -173,10 +192,10 @@ Object.assign(AbbreviationHelper, {
 
     /**
      * Does this document show the text of a PDF? The PDF view has a text
-     * layer. Zotero 10's Reading Mode shows the same paper reflowed as HTML in
-     * a frame of its own: an article#sdt-content with the class sdt-pdf when
-     * it comes from a PDF (Reading Mode for web snapshots lacks that class,
-     * and the meanings found in a PDF do not apply there).
+     * layer. Reading Mode (Zotero 10 and later) shows the same paper reflowed
+     * as HTML in a frame of its own: an article#sdt-content with the class
+     * sdt-pdf when it comes from a PDF (Reading Mode for web snapshots lacks
+     * that class, and the meanings found in a PDF do not apply there).
      */
     _showsPdfText(doc) {
         try {

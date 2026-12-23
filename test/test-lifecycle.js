@@ -25,7 +25,7 @@ function makeDocument() {
       const el = {
         tagName: tag, childNodes: [], parentNode: null, _attrs: {}, _listeners: {}, _id: '',
         get id() { return this._id; }, set id(v) { this._id = v; },
-        setAttribute(k, v) { this._attrs[k] = String(v); }, getAttribute(k) { return this._attrs[k]; },
+        setAttribute(k, v) { this._attrs[k] = String(v); }, getAttribute(k) { return this._attrs[k]; }, removeAttribute(k) { delete this._attrs[k]; },
         appendChild(c) { c.parentNode = this; this.childNodes.push(c); if (this._attached) { c._attached = true; attach(c, true); } return c; },
         removeChild(c) { this.childNodes = this.childNodes.filter(x => x !== c); attach(c, false); c.parentNode = null; return c; },
         remove() { if (this.parentNode) this.parentNode.removeChild(this); },
@@ -78,6 +78,7 @@ function makeZotero() {
     IOUtils: {
       async exists(p) { return p in FS; }, async makeDirectory() {},
       async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+      async copy(from, to) { FS[to] = FS[from]; },
       async writeUTF8(p, s) { FS[p] = s; }, async remove(p) { delete FS[p]; }
     },
     fetch: async () => ({ ok: true, json: async () => bundled }),

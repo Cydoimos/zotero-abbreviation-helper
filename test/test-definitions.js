@@ -24,6 +24,20 @@ const { check, done } = suite('DEFINITION');
   check('nor do the words every JavaScript object knows', Array.isArray(detect(PROGRAM, { library: { constructor: [{ term: 'class constructor', papers: 1 }] } })));
   check('also as endings', /vesicle/.test(hover('Extracellular vesicles (EVs) were seen.', 'EV-constructor')));
 
+  {
+    const SPELLINGS = 'TNF-\u03b1, TNF-alpha, TNF\u03b1 and TNFalpha; \u03b3H2AX, gamma-H2AX.', total = w => findUses(SPELLINGS, w, 8, 12).total;
+    check('every spelling finds the uses of all', ['TNF-\u03b1', 'TNF-alpha', 'TNF\u03b1', 'TNFalpha'].map(total).join() === '4,4,4,4'
+      && ['\u03b3H2AX', 'gammaH2AX', '\u03b3-H2AX'].map(total).join() === '2,2,2', ['TNF-\u03b1', 'TNF-alpha', 'TNF\u03b1', 'TNFalpha'].map(total).join());
+    const words = 'The chip and the chi-square; a pipette, epigenetic marks, a muscle, beta cells, metal and theta.';
+    check('words with a Greek name in them are only themselves', ['chip', 'pipette', 'epigenetic', 'muscle', 'metal', 'theta', 'beta'].every(w => findUses(words, w, 8, 12).total === 1));
+    H._setActiveHoverPairs(1, detect('Extracellular vesicles (EVs) and expected value (EV). EVs and EVs.'));
+    H.textCache.set(1, 'Extracellular vesicles (EVs) and expected value (EV). EVs and EVs.');
+    check('EVs and EV with a meaning each are counted apart', H._usesOf('EVs').total === 3 && H._usesOf('EV').total === 1, H._usesOf('EVs').total + ' and ' + H._usesOf('EV').total);
+    H._setActiveHoverPairs(1, detect('Extracellular vesicles (EVs) were seen. EV and EVs.'));
+    H.textCache.set(1, 'Extracellular vesicles (EVs) were seen. EV and EVs.');
+    check('and together when they are the same', H._usesOf('EVs').total === 3);
+  }
+
   check('a word of invisible or odd signs is looked up without harm', findUses('a \u00ad b \\- c', '\u00ad', 3).total === 0
     && findUses('a \u00ad b \\- c', '\\-', 3).total === 1 && findUses('a + b', '+', 3).total === 1);
   {
@@ -57,6 +71,48 @@ const { check, done } = suite('DEFINITION');
   check('your own ZZT-1 is used in a paper that writes ZZT1', hover('The ZZT1 was read.', 'ZZT1', mine({ 'ZZT-1': 'mine' })) === 'mine');
   check('your own EV in one that only writes EV-mediated', hover('It was EV-mediated here.', 'EV-mediated', mine({ EV: 'mine' })) === 'mediated by mine');
   check('and not in one without it', !detect('Nothing here.', mine({ EV: 'mine' })).length);
+  {
+    // Two of your own that differ in number, whichever stands first in the file.
+    const BOTH = 'Extracellular vesicles (EVs) and expected value (EV).', one = { EV: 'my value', EVs: 'my vesicles' }, two = { EVs: 'my vesicles', EV: 'my value' };
+    check('your own EV and EVs each count as they are written', [one, two].every(defs => hover(BOTH, 'EV', mine(defs)) === 'my value' && hover(BOTH, 'EVs', mine(defs)) === 'my vesicles'));
+    check('without them the paper counts', /expected/.test(hover(BOTH, 'EV')) && /vesicle/.test(hover(BOTH, 'EVs')));
+    check('one alone covers both', hover('Extracellular vesicles (EVs). EV and EVs.', 'EV', mine({ EVs: 'my vesicles' })) === 'my vesicles');
+    check('two that agree do as well', detect('IL6 and IL-6 rose.', mine({ 'IL-6': 'mine', IL6: 'mine' })).every(p => p.term === 'mine')
+      && detect('XQZ1 and XQZ-1 rose.', mine({ 'XQZ-1': 'mine', XQZ1: 'mine' })).length === 1);
+    check('and one that is not written is not listed', detect('Only EVs here. EVs.', mine(one)).map(p => p.abbr).join() === 'EVs');
+  }
+
+  // ---------- shown here, but not to be learned from ----------
+  const unsure = (text, abbr) => { const p = of(text, abbr); return p.certainty === 'defined' && !!p.unsure; };
+  check('one definition is good enough to learn', !unsure('Dorsolateral striatum (DLS) was cut.', 'DLS') && !unsure('EV (electric vehicle) was driven.', 'EV'));
+  check('two different ones are not, in whatever form', unsure('We cut the dorsolateral striatum (DLS). DLS (dynamic light scattering) was also used.', 'DLS')
+    && unsure('We cut the dorsolateral striatum (DLS). Dynamic light scattering (DLS) was also used.', 'DLS')
+    && unsure('EV (electric vehicle). EV (extracellular vesicle).', 'EV'));
+  check('nor two that share a word', unsure('A heavy chain (HC) and a healthy chain (HC) were seen.', 'HC'));
+  check('the same one in other words is', !unsure('Tumor necrosis factor (TNF) rose. TNF, or tumour necrosis factor (TNF), fell.', 'TNF')
+    && !unsure('Lipid nanoparticles (LNPs) were made. Lipid nano-particle (LNP) size fell. Abbreviations: LNP, lipid nanoparticle; QA, quality assurance.', 'LNPs'));
+  check('nor is a list entry whose letters do not fit', unsure('Abbreviations: ZZT, stray example; QA, quality assurance.', 'ZZT')
+    && !unsure('Abbreviations: ZZT, stray example; QA, quality assurance.', 'QA'));
+  check('a stray list entry does not spoil a good definition', !unsure('Cell culture (CC) was kept. Abbreviations: CC, stray example; QA, quality assurance.', 'CC'));
+
+  // ---------- exceptions written by hand, each with a neighbour ----------
+  {
+    const named = (word, abbr) => { H._setActiveHoverPairs(1, [{ abbr, term: 'some thing', certainty: 'usual' }]); return H._lookupHover(word); };
+    const wrong = [...H.OTHER_NAMES].filter(name => { const part = name.split('-')[0]; return named(name, part) || !named(part + '-treated', part); });
+    check('no name on the list is explained by its first part, which still explains "-treated"', !wrong.length, wrong.join());
+    const endings = Object.entries(H.HOVER_SUFFIXES).filter(([ending, said]) => named('EV-' + ending, 'EV').term !== said.replace('X', 'some thing')
+      || named('EV-un' + ending, 'EV').term !== 'some thing');
+    check('every ending is worked into the meaning, and one that is not on the list is not', !endings.length, endings.join());
+    check('US-based and ab-initio hold no abbreviation, US-guided does', !named('US-based', 'US') && !named('US-FDA', 'US') && !named('ab-initio', 'ab') && !!named('US-guided', 'US'));
+    const { isEnzyme, looksLikeSymbol } = z.sandbox;
+    check('everyday words in -ase are no enzymes, others are', !['base', 'disease', 'release', 'Increases', 'metaphase'].some(isEnzyme)
+      && ['kinase', 'Helicases', 'luciferase'].every(isEnzyme));
+    const plain = ['Methods', 'El-Amin', 'McGuire', 'T-cell', 'X-ray', '96-well', '100nm', '1Department', 'v2.3', 'USA', 'DOI'];
+    const symbols = ['mTOR', 'p53', 'NF-kB', 'H1299', 'RAW264.7', 'MeCP2', 'T7-RNAP', 'GDC-0941'];
+    check('what is written like a word, an address or a version is no symbol, its neighbour is', !plain.some(looksLikeSymbol) && symbols.every(looksLikeSymbol),
+      plain.filter(looksLikeSymbol).concat(symbols.filter(w => !looksLikeSymbol(w))).join());
+  }
+
 
   check('AIDS is not the plural of AID', !/degron/.test(hover('The auxin-inducible degron (AID) worked. AID was used in patients with AIDS.', 'AIDS')));
   check('LNPS in a heading is that of LNP', /lipid nanoparticle/i.test(hover('Lipid nanoparticles (LNPs) were made.', 'LNPS')));

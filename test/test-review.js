@@ -21,6 +21,7 @@ function makeEnv(files) {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
     async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+    async copy(from, to) { FS[to] = FS[from]; },
     async writeUTF8(p, s) {
       if (p === LIBRARY && writing++) overlapped = true;
       await wait(5);
@@ -39,6 +40,12 @@ function makeEnv(files) {
 }
 
 /* Just enough DOM for a tooltip. */
+/** A page showing paper 1, as every page with listeners belongs to a reader. */
+function makePage(H) {
+  const doc = makeDoc();
+  H._docReader.set(doc, { itemID: 1 });
+  return doc;
+}
 function makeDoc() {
   const store = {};
   const mk = tag => ({
@@ -79,7 +86,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
   // ---------- what the tooltip shows ----------
   {
-    const doc = makeDoc();
+    const doc = makePage(H);
     H.databaseLinksEnabled = false;
     H._setActiveHoverPairs(1, detect('DNA was cut. DNA was purified. Cells were DNA-positive.'));
     H._wordAtPoint = () => 'DNA.';
@@ -208,7 +215,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     }
     // The menu, and where a word is used, are about the short form too.
     H._wordAtPoint = () => 'PDAC-looking';
-    H._onReaderContextMenu(makeDoc(), { clientX: 1, clientY: 1 });
+    H._onReaderContextMenu(makePage(H), { clientX: 1, clientY: 1 });
     check('a right-click on "PDAC-looking" is about PDAC', H._contextAbbr && H._contextAbbr.abbr === 'PDAC'
       && H._contextAbbr.meaning === 'pancreatic cancer', JSON.stringify(H._contextAbbr));
     H._contextAbbr = null;
@@ -218,7 +225,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
       at('by Pol II here', 11) + ' / ' + at('an H&E stain', 9));
 
     // The tooltip names the part, so the meaning is not taken for the whole word's.
-    const doc = makeDoc();
+    const doc = makePage(H);
     H.databaseLinksEnabled = false;
     H._setActiveHoverPairs(1, [D('PDAC', 'pancreatic ductal adenocarcinoma')]);
     H._wordAtPoint = () => 'PDAC-looking';
@@ -288,7 +295,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
       H._setActiveHoverPairs(1, [D('DNA', 'deoxyribonucleic acid')]);
       H.databaseLinksModifier = 'none';
       const linesOver = (line, word = 'DNA') => {
-        const linksDoc = makeDoc();
+        const linksDoc = makePage(H);
         H._wordAtPoint = () => { H._wordPlace = { text: line, at: line.indexOf(word) + 1 }; return word; };
         H.lastHoverState = null;
         H._onReaderMouseMove(linksDoc, { clientX: 50, clientY: 50, target: null });
@@ -371,7 +378,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
   // ---------- the line saying where a meaning comes from can be hidden ----------
   {
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._wordAtPoint = () => 'GFP';
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' }]);
     H.showMeaningSource = false;
@@ -404,7 +411,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
   // ---------- keys ----------
   {
-    const shown = makeDoc(), focused = makeDoc();
+    const shown = makePage(H), focused = makePage(H);
     const opened = [];
     H._openExternalURL = url => opened.push(url);
     const showLinks = () => H._showTooltip(shown, 10, 10, { word: 'EGFR',
@@ -421,7 +428,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     key('Escape', 'Escape');
     check('Escape hides the tooltip even when another page has the focus', tip(shown).style.display === 'none');
 
-    const doc = makeDoc();
+    const doc = makePage(H);
     H._wordAtPoint = () => 'EGFR';
     H._onReaderMouseMove(doc, { clientX: 10, clientY: 10, target: null });
     let renders = 0;
@@ -438,7 +445,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
   // ---------- right-click in the reader: edit or ignore the abbreviation ----------
   {
-    const doc = makeDoc();
+    const doc = makePage(H);
     let word = 'GFP';
     H._wordAtPoint = () => word;
     const found = [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' },
@@ -456,7 +463,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     const readerWindow = { name: 'reader window' };
     const menu = (type) => {
       items = []; groups = 0;
-      registered[type || 'createViewContextMenu']({ reader: { _window: readerWindow }, params: {},
+      registered[type || 'createViewContextMenu']({ reader: { itemID: 1, _window: readerWindow }, params: {},
         append: (...a) => { groups++; items.push(...a); } });
     };
     const rightClick = (w) => { word = w; H._onReaderContextMenu(doc, { clientX: 20, clientY: 20 }); };

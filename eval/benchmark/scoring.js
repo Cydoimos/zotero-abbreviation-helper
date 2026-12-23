@@ -25,7 +25,11 @@ const id = p => String(p.doi || (p.archiveID ? 'arXiv:' + String(p.archiveID).sp
   .toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, '');
 const title = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** The labelled papers of a set: { papers: [{ labels, text }], missing: [names] }. */
+/**
+ * The labelled papers of a set, [{ labels, text }], or of those there is a text
+ * for if `--some` is given. Without it, a missing paper ends the program: a figure
+ * for part of a set looks like one for all of it.
+ */
 function loadPapers(set, textDir) {
   const folder = path.join(__dirname, 'labels', set);
   const exported = JSON.parse(fs.readFileSync(path.join(textDir, 'papers.json'), 'utf8')).papers || [];
@@ -41,20 +45,30 @@ function loadPapers(set, textDir) {
     if (file && fs.existsSync(file)) papers.push({ labels, text: fs.readFileSync(file, 'utf8') });
     else missing.push(labels.doi || labels.title);
   }
-  return { papers, missing };
+  if (missing.length && !process.argv.includes('--some')) {
+    console.error(missing.length + ' of the ' + (papers.length + missing.length) + ' ' + set + ' papers have no text in ' + textDir + ':\n  '
+      + missing.join('\n  ') + '\nGive --some to go on without them.');
+    process.exit(1);
+  }
+  return papers;
 }
 
 // ---- comparing short forms -------------------------------------------------
-// PDFs render hyphen, en-dash and figure-dash inconsistently, and a paper may
-// define the singular and use the plural.
+// PDFs render hyphen, en-dash and figure-dash inconsistently.
 const dash = s => String(s).replace(/[‐-―−﹘﹣－]/g, '-');
-const key = s => dash(s).toLowerCase();
-const variants = s => {
-  const k = key(s), v = new Set([k]);
-  v.add(k + 's'); v.add(k.replace(/s$/, ''));
-  v.add(k.replace(/ies$/, 'y')); v.add(k.replace(/y$/, 'ies'));
-  return [...v].filter(Boolean);
-};
+const lower = s => dash(s).toLowerCase();
+/**
+ * How alike two short forms are: 3 the same, 2 but for capitals, 1 but for
+ * number (EV and EVs, LNP and LNPS), 0 different. CN and CNS are different: a
+ * capital S makes a plural only from three letters on, as in the plugin.
+ */
+function likeness(a, b) {
+  if (dash(a) === dash(b)) return 3;
+  if (lower(a) === lower(b)) return 2;
+  const [one, many] = [dash(a), dash(b)].sort((x, y) => x.length - y.length), end = many.slice(one.length);
+  const isPlural = lower(many.slice(0, one.length)) === lower(one) && (end === 's' || (end === 'S' && one.length > 2));
+  return isPlural || (/y$/.test(one) && lower(many) === lower(one).replace(/y$/, 'ies')) ? 1 : 0;
+}
 
 // Units are always ignored (GUIDELINES.md), so outputs for them are never
 // false positives; where a paper's labels list one, it is scored as labelled.
@@ -62,10 +76,11 @@ const UNITS = ['bp', 'nt', 'kb', 'aa', 'kda', 'da', 'mda', 'nm', 'mm', 'mg', 'ml
 
 // ---- comparing meanings ----------------------------------------------------
 const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'for', 'in', 'on', 'to', 'with', 'by']);
-// Words that make another thing of what they are added to: epidermal growth
-// factor is not its receptor.
-const DISTINCT = new Set(('receptor inhibitor antagonist agonist blocker antibody vaccine gene deficiency ligand substrate analog analogue precursor '
-  + 'subunit alpha beta gamma delta non negative positive').split(' '));
+// Words that only say what kind of thing something is, so that a meaning with one
+// of them more is the same meaning: a "natural killer" is a natural killer cell. Any
+// other word makes another thing of it (sodium chloride, insulin resistance, the
+// receptor of a growth factor), or may do so.
+const KINDS = new Set(['protein', 'disease', 'cell', 'family', 'type']);
 // A Greek letter and its name are the same word ("β-D-maltoside", "beta-D-
 // maltoside"), and accents do not change a meaning ("Biomédica").
 const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ζ: 'zeta', η: 'eta',
@@ -96,8 +111,8 @@ function squash(s) {
 /**
  * How a meaning compares with the one the label gives:
  *   exact    the same words in the same order; case, hyphens, spaces and a plural aside
- *   close    the same words in another order, or with one word more that does
- *            not make it another thing
+ *   close    the same words in another order, or two or more of them and one of
+ *            KINDS as well
  *   partial  part of it, or more than it
  *   wrong
  */
@@ -111,7 +126,7 @@ function gradeOne(want, got) {
   const gset = new Set(g), pset = new Set(p);
   const overlap = g.filter(w => pset.has(w)).length;
   const extra = p.filter(w => !gset.has(w));
-  if (overlap === g.length && (!extra.length || (extra.length === 1 && !DISTINCT.has(extra[0]) && !/\d/.test(extra[0])))) return 'close';
+  if (overlap === g.length && (!extra.length || (extra.length === 1 && overlap > 1 && KINDS.has(extra[0])))) return 'close';
   if (overlap >= 1 && (!extra.length || overlap >= g.length * 0.5)) return 'partial';
   return sw && sg && (sg.includes(sw) || sw.includes(sg)) ? 'partial' : 'wrong';
 }
@@ -122,44 +137,46 @@ function grade(label, got) {
 }
 
 // ---- a paper's score -------------------------------------------------------
+const isRight = g => g === 'exact' || g === 'close';
+
 /**
  * Compares what the detector lists for a paper with its labels, one to one: an
- * output answers one label only, first the one spelled the same, then one that
- * differs in number. Every other output is on the labels' ignore list (or a unit,
- * which the guidelines always ignore) or not in the labels at all.
+ * output answers one label only, the one spelled the same if there is one, else
+ * one that differs in capitals, else one that differs in number. Every other
+ * output is on the labels' ignore list (or a unit, which the guidelines always
+ * ignore) or not in the labels at all.
  *
  * @returns {{ results: Array<{kind: string, label: Object, output: ?Object, grade: string}>,
  *            ignored: Object[], unclear: Object[], unlabelled: Object[], outputs: number }}
  */
 function scorePaper(labels, pairs) {
-  const free = new Map();
-  for (const pair of pairs) if (!free.has(key(pair.abbr))) free.set(key(pair.abbr), pair);
-  const outputs = free.size;
-  const take = keys => {
-    const k = keys.find(v => free.has(v)), pair = free.get(k);
-    free.delete(k);
-    return pair;
-  };
-  // Labelled twice, once in the singular and once in the plural: one label.
+  const free = [...new Map(pairs.map(pair => [dash(pair.abbr), pair])).values()], outputs = free.length;
+  // Labelled twice, in the singular and in the plural, with one meaning: one
+  // label. With two meanings, CN and CNS, or EV and EVs, they are two.
   const all = [];
   for (const kind of ['defined', 'undefined']) {
     for (const label of labels[kind] || []) {
-      const twin = all.find(r => variants(r.label.sf).includes(key(label.sf)));
+      const twin = all.find(r => likeness(r.label.sf, label.sf) && !!r.label.unclear === !!label.unclear
+        && (label.unclear || isRight(grade(r.label, label.lf)) || isRight(grade(label, r.label.lf))));
       if (twin) twin.label.alt = [...(twin.label.alt || []), label.lf, ...(label.alt || [])];
       else all.push({ kind, label: Object.assign({}, label) });
     }
   }
-  for (const r of all) r.output = take([key(r.label.sf)]);
-  for (const r of all) if (!r.output) r.output = take(variants(r.label.sf));
+  for (const like of [3, 2, 1]) {
+    for (const r of all) {
+      const i = r.output ? -1 : free.findIndex(pair => likeness(pair.abbr, r.label.sf) === like);
+      if (i >= 0) [r.output] = free.splice(i, 1);
+    }
+  }
   const results = all.filter(r => !r.label.unclear)
     .map(r => Object.assign(r, { grade: r.output ? grade(r.label, r.output.term) : 'missing' }));
-  const ignore = new Set([...UNITS, ...(labels.ignore || []).flatMap(variants)]);
-  const rest = [...free.entries()], isIgnored = ([k]) => variants(k).some(v => ignore.has(v));
+  const isIgnored = pair => UNITS.some(unit => [unit, unit + 's'].includes(lower(pair.abbr)))
+    || (labels.ignore || []).some(sf => likeness(sf, pair.abbr));
   return {
     results, outputs,
     unclear: all.filter(r => r.label.unclear && r.output).map(r => r.output),
-    ignored: rest.filter(isIgnored).map(([, pair]) => pair),
-    unlabelled: rest.filter(e => !isIgnored(e)).map(([, pair]) => pair)
+    ignored: free.filter(isIgnored),
+    unlabelled: free.filter(pair => !isIgnored(pair))
   };
 }
 
@@ -174,4 +191,4 @@ function seededRandom(seed) {
   };
 }
 
-module.exports = { loadDetector, loadPapers, scorePaper, grade, seededRandom };
+module.exports = { loadDetector, loadPapers, scorePaper, grade, isRight, seededRandom };

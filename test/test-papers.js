@@ -29,6 +29,26 @@ const settle = () => wait(30);
     H._stopAutoScanTimer();
   }
 
+  // ---------- a page that is drawn a moment after its tab opened ----------
+  {
+    const z = makeZotero({ papers: { 1: VESICLES, 2: VALUES } });
+    const H = await z.start();
+    H._startAutoScanTimer();
+    const a = z.open(1), drawn = a.page.querySelector;
+    a.page.querySelector = () => null;
+    z.show(a); await wait(350);
+    const early = H.hoverDocs.length;
+    a.page.querySelector = drawn; await wait(300);
+    check('is listened to as soon as it is there, not when the timer comes round', early === 0 && /vesicle/.test(await z.point(a, 'EVs')), a.page.tooltip);
+    // The tab is left before the page is drawn: nothing keeps looking for it.
+    const b = z.open(2); let looks = 0;
+    b.page.querySelector = () => { looks++; return null; };
+    z.show(b); await wait(150); z.show(null); await wait(250);
+    const then = looks; await wait(1000);
+    check('and looked for only while its tab is selected', then > 0 && looks - then < 2, then + ' and ' + looks + ' looks');
+    H._stopAutoScanTimer();
+  }
+
   // ---------- a slow paper finishes after another tab was selected ----------
   {
     const z = makeZotero({ papers: { 1: VESICLES, 2: VALUES } });
@@ -111,6 +131,19 @@ const settle = () => wait(30);
     check('and two entries to its own', menuOf(a).length === 2);
     a.page.send('contextmenu'); z.show(b);
     check('changing tabs forgets it', menuOf(b).length === 0 && !H._contextAbbr);
+    // A page nobody knows the paper of, and a menu that does not say whose it is.
+    z.show(a); await H._autoScanActiveReader();
+    H._docReader.delete(a.page);
+    a.page.send('contextmenu');
+    check('a page of an unknown paper offers and shows nothing', menuOf(a).length === 0 && !(await z.point(a, 'EVs')), a.page.tooltip);
+    H._docReader.set(a.page, a);
+    a.page.send('contextmenu');
+    check('nor does a menu without a reader get entries', menuOf(undefined).length === 0);
+    // Should Zotero stop listing its readers, the selected tab still has one.
+    delete z.Zotero.Reader._readers;
+    H._removeHoverListeners(); H._docReader.delete(a.page); H._docReader.delete(b.page);
+    await H._autoScanActiveReader();
+    check('without a list of readers, the selected tab still works', /vesicle/.test(await z.point(a, 'EVs')) && !(await z.point(b, 'EV')), a.page.tooltip + b.page.tooltip);
   }
 
   // ---------- scrolling and leaving ----------
@@ -178,6 +211,16 @@ const settle = () => wait(30);
     const key = repeat => ({ key: '1', code: 'Digit1', repeat, preventDefault() {}, stopPropagation() {} });
     a.page.send('keydown', key(false)); a.page.send('keydown', key(true)); a.page.send('keydown', key(true));
     check('a number key held down opens one page, not one for every repeat', z.launched.length === 1, z.launched.length + '');
+    {
+      // A number typed in another window is not meant for this tooltip.
+      const { down } = H.keyWindows.find(rec => rec.win === z.Zotero.getMainWindow());
+      const press = (send) => { const n = z.launched.length, e = { key: '1', code: 'Digit1', target: {}, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} }; send(e); return (e.defaultPrevented ? 'taken' : 'left') + (z.launched.length - n); };
+      const other = { addEventListener(t, f) { this[t] = f; }, removeEventListener() {} };
+      H._followKeysIn(other);
+      await z.point(a, 'TP53');
+      const elsewhere = press(other.keydown), here = press(down);
+      check('a number typed in another window is left alone, in its own it chooses', elsewhere === 'left0' && here === 'taken1', elsewhere + ' ' + here);
+    }
     a.page.send('keydown', { key: 'Escape' });
     check('Escape takes the tooltip away', !a.page.tooltip);
   }
@@ -216,6 +259,131 @@ const settle = () => wait(30);
     z.show(z.open(1)); await H._autoScanActiveReader();
     check('a short form a paper uses for two things teaches nothing', Object.keys(H.libraryStore.items['1/KEY1/KEY1']).sort().join() === 'GFP,WB',
       Object.keys(H.libraryStore.items['1/KEY1/KEY1']).join());
+    quiet(z);
+  }
+
+  // ---------- a file that is replaced while it is read ----------
+  const EV1 = 'The extracellular vesicle (EV) was seen. EV yield rose.', EV2 = 'The electric vehicle (EV) was tested. EV use rose. EV batteries.';
+  {
+    const z = makeZotero({ papers: { 1: EV1 } });
+    const H = await z.start();
+    H.usesEnabled = true;
+    const a = z.open(1), slow = gate();
+    z.stop.text[1] = slow.wall.then(() => new Promise(r => { late = r; }));
+    let late = null;
+    z.show(a);
+    const first = H._autoScanActiveReader(), shared = H._pairsForItem(z.items[1]);
+    await wait(5);
+    check('two requests for the same file share one reading', z.reads === 1, z.reads + '');
+    z.stop.text[1] = null; z.papers[1] = EV2; z.changed[1] = 2;
+    const again = await H.scanCurrent({ silent: true });
+    check('a request made after the file was replaced reads the new one', again.find(p => p.abbr === 'EV').term === 'electric vehicle' && z.reads === 2, JSON.stringify(again));
+    z.papers[1] = EV1;                  // what the first reading comes back with
+    slow.open(); await wait(5); late();
+    const joined = await shared; await first;
+    check('whoever waited for the old one gets the new one too', joined.find(p => p.abbr === 'EV').term === 'electric vehicle');
+    check('and it is what is shown and kept', /electric vehicle/.test(await z.point(a, 'EV')) && H.textCache.get(1) === EV2 && H._fileTimes.get(1) === '2', a.page.tooltip);
+  }
+  {
+    const z = makeZotero({ papers: { 1: EV1 } });
+    const H = await z.start();
+    z.show(z.open(1)); await H._autoScanActiveReader();
+    H.activeHoverItemID = 1;
+    const old = H._usesOf('EV');
+    z.papers[1] = EV2;
+    await H.scanCurrent({ silent: true });
+    await H.scanCurrent({ readerOnly: true });
+    check('the uses are those of the text read last', old.total === 2 && H._usesOf('EV').total === 3);
+    check('and pointing again is free', H._usesOf('EV') === H._usesOf('EV'));
+  }
+  {
+    const z = makeZotero({ papers: { 1: EV1, 2: 'Nothing here.' } });
+    const H = await z.start();
+    let a = z.open(1);
+    z.show(a); await H._autoScanActiveReader();
+    z.show(null); await H._autoScanActiveReader();
+    check('in the library, the meanings of a paper still open stay', H.activeHoverItemID === 1);
+    z.close(a); await H._autoScanActiveReader();
+    check('those of a closed one go', H.activeHoverItemID === null && H.activeHoverMap.size === 0);
+    a = z.open(1); z.show(a); await H._autoScanActiveReader();
+    check('an unchanged file is not read again', /vesicle/.test(await z.point(a, 'EV')) && z.reads === 1, z.reads + ' reads');
+    z.close(a); z.show(null); await H._autoScanActiveReader();
+    z.papers[1] = EV2; z.changed[1] = 2;
+    a = z.open(1); z.show(a); await H._autoScanActiveReader();
+    check('a replaced one is, also when nothing else was opened in between', /electric/.test(await z.point(a, 'EV')), a.page.tooltip);
+    const own = z.open(2, true); await H._autoScanActiveReader();
+    await z.point(own, 'EV'); await wait(10);
+    z.close(own); await H._autoScanActiveReader();
+    z.papers[2] = EV1; z.changed[2] = 5;
+    const back = z.open(2, true); await H._autoScanActiveReader(); await wait(5);
+    await z.point(back, 'EV'); await wait(10);
+    check('the same in a window of its own', /vesicle/.test(await z.point(back, 'EV')), back.page.tooltip);
+  }
+
+  {
+    // A paper in a window of its own, on a slow disk: many movements before anything is known.
+    const z = makeZotero({ papers: { 1: 'x', 2: EV1 } });
+    const H = await z.start(), slow = gate();
+    z.show(z.open(1)); await H._autoScanActiveReader();
+    const own = z.open(2, true); await H._autoScanActiveReader();
+    let detections = 0;
+    const detect = H._detectAbbreviations;
+    H._detectAbbreviations = function (...args) { detections++; return detect.apply(this, args); };
+    Object.defineProperty(z.items[2], 'attachmentModificationTime', { get: () => wait(20).then(() => 1) });
+    z.stop.text[2] = slow.wall;
+    for (let i = 0; i < 8; i++) { own.page.word = 'EV'; own.page.send('mousemove', { clientX: 10 + i }); }
+    await wait(40); slow.open(); await wait(20);
+    check('it is read and looked through once, however often the pointer moves', detections === 1 && z.reads === 2 && /vesicle/.test(await z.point(own, 'EV')), detections + ' detections, ' + z.reads + ' reads');
+  }
+
+  // ---------- deleting ----------
+  {
+    const z = makeZotero({ papers: { 1: TUNING, 2: PLAYING } });
+    const H = await z.start(), slow = gate();
+    H.dictionaries.pubmed = null;
+    H._startAutoScanTimer();
+    z.stop.text[1] = slow.wall;
+    const a = z.open(1);
+    z.show(a);
+    const reading = H._autoScanActiveReader();
+    await wait(5);
+    z.close(a); z.show(null); z.remove(1);
+    slow.open(); await reading;
+    check('a paper deleted while it is read teaches nothing and is not kept', H._libraryPaperCount() === 0 && !H.cache.has(1) && !H.textCache.has(1));
+    H._stopAutoScanTimer();
+    quiet(z);
+  }
+  {
+    const z = makeZotero({ papers: { 1: PLAYING, 2: TUNING, 3: 'Nothing.' } });
+    const H = await z.start();
+    H.dictionaries.pubmed = null;
+    H._startAutoScanTimer();
+    z.show(z.open(2)); await H._autoScanActiveReader();
+    const a = z.open(1);
+    z.show(a); await H._autoScanActiveReader();
+    check('a meaning from another paper', /another paper/.test(await z.point(a, 'TRX')));
+    z.remove(3); await wait(10);
+    check('stays when a third one is deleted', /another paper/.test(await z.point(a, 'TRX')));
+    z.remove(2); await wait(10);
+    check('goes at once when that paper is deleted', !(await z.point(a, 'TRX')), a.page.tooltip);
+    H._learnFrom(z.items[2], [{ abbr: 'TRX', term: 'tunable resistor xylophone', certainty: 'defined' }]);
+    check('which teaches nothing any more', H._libraryPaperCount() === 0);
+    H._stopAutoScanTimer();
+    quiet(z);
+  }
+  {
+    // Seven papers, of which five texts are kept; the last one teaches the first.
+    const z = makeZotero({ papers: { 1: PLAYING, 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 7: TUNING } });
+    const H = await z.start();
+    H.dictionaries.pubmed = null;
+    const tabs = {};
+    for (const id of [1, 2, 3, 4, 5, 6, 7]) { z.show(tabs[id] = z.open(id)); await H._autoScanActiveReader(); }
+    check('the first text is no longer kept', !H.textCache.has(1) && H.cache.has(1));
+    z.show(tabs[1]); await H._autoScanActiveReader();
+    check('it is read again when another paper has taught something since', /another paper/.test(await z.point(tabs[1], 'TRX')) && z.reads === 8, z.reads + ' reads');
+    z.show(tabs[2]); await H._autoScanActiveReader(); z.show(tabs[1]); await H._autoScanActiveReader();
+    for (let i = 0; i < 5; i++) await z.point(tabs[1], 'TRX');
+    check('once, not on every movement', z.reads === 9, z.reads + ' reads');
     quiet(z);
   }
 
@@ -258,10 +426,58 @@ const settle = () => wait(30);
     check('opened again later, it is learned from again', H._libraryPaperCount() === 1);
     check('and still explained', /xylophone/.test(await z.point(a, 'TRX')), a.page.tooltip);
     await H._flushLibrary();
+    quiet(z);
+    const forgotten = () => H._forgetLibrary().then(() => true, () => false);
     z.stop.remove = new Error('locked');
-    let failed = false;
-    await H._forgetLibrary().catch(() => { failed = true; });
-    check('a file that cannot be deleted is reported', failed && H._libraryPaperCount() === 0);
+    check('a file that cannot be deleted is emptied', await forgotten() && !/xylophone/.test(z.disk[LIBRARY]));
+    z.stop.write = new Error('locked');
+    check('one that cannot be changed at all is reported', !(await forgotten()) && H.forgetFailed && H._libraryPaperCount() === 0);
+  }
+
+  {
+    // Two papers are being read when "Forget" is pressed; the tab of one was closed.
+    const z = makeZotero({ papers: { 1: TUNING, 2: EV1 } });
+    const H = await z.start(), slow = gate();
+    z.stop.text[1] = z.stop.text[2] = slow.wall;
+    let a = z.open(1);
+    z.show(a);
+    const readings = [H._autoScanActiveReader()];
+    await wait(5);
+    readings.push(H._pairsForItem(z.items[2]));
+    z.close(a); z.show(null);
+    await H._forgetLibrary();
+    slow.open(); await Promise.all(readings);
+    check('nothing read before "Forget" is learned after it', H._libraryPaperCount() === 0, H._libraryPaperCount() + '');
+    a = z.open(1); z.show(a); await wait(110); await H._autoScanActiveReader();
+    check('a paper opened after it is', Object.keys(H.libraryStore.items).join() === '1/KEY1/KEY1', Object.keys(H.libraryStore.items).join());
+    quiet(z);
+  }
+
+  // ---------- a store that cannot be read ----------
+  {
+    const history = JSON.stringify({ version: 1, items: { '1/OLD/OLD': { ZZT: 'zinc zap tool' }, '1/KEY2/KEY2': { TRX: 'x' } } });
+    const z = makeZotero({ papers: { 1: TUNING, 2: 'x' }, files: { [LIBRARY]: history } });
+    z.stop.read = new Error('No permission');
+    const H = await z.start();
+    z.stop.read = null;
+    H._startAutoScanTimer();
+    z.show(z.open(1)); await H._autoScanActiveReader();
+    z.remove(2);
+    z.stop.read = new Error('No permission');
+    await H._flushLibrary();
+    check('what was learned before is not written over while it cannot be read', z.disk[LIBRARY] === history);
+    z.stop.read = null;
+    H._scheduleLibrarySave(); await H._flushLibrary();
+    check('once it can be, old and new are both kept, without what was deleted meanwhile',
+      Object.keys(JSON.parse(z.disk[LIBRARY]).items).sort().join() === '1/KEY1/KEY1,1/OLD/OLD' && H._libraryPaperCount() === 2, z.disk[LIBRARY].slice(-160));
+    H._stopAutoScanTimer();
+    quiet(z);
+  }
+  {
+    const z = makeZotero({ papers: { 1: TUNING }, files: { [LIBRARY]: '{"items": [' } });
+    const H = await z.start();
+    z.show(z.open(1)); await H._autoScanActiveReader(); await H._flushLibrary();
+    check('a damaged one is started afresh', Object.keys(JSON.parse(z.disk[LIBRARY]).items).join() === '1/KEY1/KEY1');
   }
 
   // ---------- switching the plugin off ----------

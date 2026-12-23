@@ -65,6 +65,7 @@ Object.assign(AbbreviationHelper, {
                     if (event === 'select') this._letGo();
                     // Read the new tab once Zotero has finished switching to it.
                     setTimeout(() => {
+                        this._installHoverOnceDrawn().catch(e => this.log('Failed to install hover in a tab: ' + e));
                         this._autoScanActiveReader().catch(e => this.log('Auto-scan after a tab change failed: ' + e));
                     }, 100);
                 }
@@ -115,8 +116,12 @@ Object.assign(AbbreviationHelper, {
             }
             if (this._stopped) return;
             if (!info || !info.item) {
-                // An EPUB or a web page: no PDF's meanings belong there.
-                if (this._activeReaderItemID() != null && !this._pointerInAnotherReader()) this._setActiveHoverPairs(null, []);
+                // An EPUB or a web page: no PDF's meanings belong there. In the
+                // library, those of a paper still open may stay, but not those
+                // of one that was closed: it is looked at anew when opened again.
+                const leave = this._activeReaderItemID() != null ? this._pointerInAnotherReader()
+                    : this._openItemIDs().has(this.activeHoverItemID);
+                if (!leave && this.activeHoverItemID !== null) this._setActiveHoverPairs(null, []);
                 return;
             }
 
@@ -129,11 +134,18 @@ Object.assign(AbbreviationHelper, {
             this._setActiveHoverPairs(null, []);
             if (this._failedLately(itemID)) return;
 
+            // The tab may have changed after each wait.
+            const use = pairs => {
+                if (!this._stopped && this._activeReaderItemID() === itemID && !this._pointerInAnotherReader()) this._setActiveHoverPairs(itemID, pairs);
+            };
+            // What was found before is there at once, also when it is looked for
+            // again because of what other papers have taught since.
+            const before = await this._pairsFoundBefore(info.item);
+            if (before) use(before);
             const pairs = await this._pairsForItem(info.item);
             if (this._stopped) return;
             this._scanFailures.delete(itemID);
-            // The tab may have changed meanwhile.
-            if (this._activeReaderItemID() === itemID && !this._pointerInAnotherReader()) this._setActiveHoverPairs(itemID, pairs);
+            if (pairs !== before) use(pairs);
             this._installHoverForAllWindows();
         } catch (e) {
             if (itemID != null) this._scanFailures.set(itemID, Date.now());
@@ -147,13 +159,19 @@ Object.assign(AbbreviationHelper, {
         }
     },
 
-    /** Read a paper that is not the selected tab's (see _useMeaningsOf). */
+    /**
+     * Read a paper that is not the selected tab's (see _useMeaningsOf), or look
+     * whether what was found in it before still holds.
+     */
     async _readPaper(itemID) {
         if (this._textReads.has(itemID) || this._failedLately(itemID)) return;
+        const known = this.cache.get(itemID);
         try {
             await this._dictionariesReady;
             const info = await this._pdfAttachmentInfo(await Zotero.Items.getAsync(itemID));
-            if (info && !this._stopped) await this._pairsForItem(info.item);
+            if (!info || this._stopped) return;
+            const pairs = await this._pairsForItem(info.item);
+            if (known && pairs !== known.pairs && this.activeHoverItemID === itemID) this._setActiveHoverPairs(itemID, pairs);
         } catch (e) {
             this._scanFailures.set(itemID, Date.now());
             throw e;

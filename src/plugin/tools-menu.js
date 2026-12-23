@@ -31,6 +31,10 @@ Object.assign(AbbreviationHelper, {
             rootMenu.appendChild(rootPopup);
 
             /* ---- small builders so the menu below reads as a layout ---- */
+            /* Ticked or not, greyed out or not. Up to Zotero 10 only the value
+             * "true" counts; from Zotero 11 on, any value does, "false" too. So
+             * it is "true" or not there at all. */
+            const flag = (item, name, on) => on ? item.setAttribute(name, 'true') : item.removeAttribute(name);
             const sep = (parent) => parent.appendChild(doc.createXULElement('menuseparator'));
             const header = (parent, label) => {
                 const item = doc.createXULElement('menuitem');
@@ -62,7 +66,7 @@ Object.assign(AbbreviationHelper, {
                 if (id) item.id = id;
                 item.setAttribute('label', label);
                 item.setAttribute('type', 'checkbox');
-                item.setAttribute('checked', checked ? 'true' : 'false');
+                flag(item, 'checked', checked);
                 keepOpen(item);
                 item.addEventListener('command', () => onCommand(item));
                 return parent.appendChild(item);
@@ -84,7 +88,7 @@ Object.assign(AbbreviationHelper, {
                     item.setAttribute('type', 'radio');
                     item.setAttribute('name', groupName);
                     item.setAttribute('label', choice.label);
-                    item.setAttribute('checked', choice.id === current ? 'true' : 'false');
+                    flag(item, 'checked', choice.id === current);
                     keepOpen(item);
                     item.addEventListener('command', () => onPick(choice.id, item));
                     parent.appendChild(item);
@@ -145,7 +149,7 @@ Object.assign(AbbreviationHelper, {
                 const option = (item, needs) => options.push({ item, needs });
                 const sync = () => {
                     for (const { item, needs } of options) {
-                        item.setAttribute('disabled', this[onName] && (!needs || this[needs]) ? 'false' : 'true');
+                        flag(item, 'disabled', !this[onName] || (needs && !this[needs]));
                     }
                 };
                 radioGroup(popup, groupName, [{ id: '', label: 'Off' }, ...keys],
@@ -167,20 +171,20 @@ Object.assign(AbbreviationHelper, {
                     option(checkbox(popup, 'abbreviation-helper-source',
                         'Say where each meaning comes from', this.showMeaningSource, (item) => {
                             this._setOption('showMeaningSource', !this.showMeaningSource);
-                            item.setAttribute('checked', this.showMeaningSource ? 'true' : 'false');
+                            flag(item, 'checked', this.showMeaningSource);
                             this._refreshHoverFromLastState(doc);
                         }));
                     option(checkbox(popup, 'abbreviation-helper-library',
                         'Use definitions from my other papers', this.useLibraryDefinitions, (item) => {
                             this._setOption('useLibraryDefinitions', !this.useLibraryDefinitions);
-                            item.setAttribute('checked', this.useLibraryDefinitions ? 'true' : 'false');
+                            flag(item, 'checked', this.useLibraryDefinitions);
                             sync();
                             this._redetect();
                         }));
                     option(checkbox(popup, 'abbreviation-helper-other-libraries',
                         'Also from my other libraries, such as group libraries', this.useOtherLibraries, (item) => {
                             this._setOption('useOtherLibraries', !this.useOtherLibraries);
-                            item.setAttribute('checked', this.useOtherLibraries ? 'true' : 'false');
+                            flag(item, 'checked', this.useOtherLibraries);
                             this._redetect();
                         }), 'useLibraryDefinitions');
                 });
@@ -190,7 +194,7 @@ Object.assign(AbbreviationHelper, {
                     option(checkbox(popup, 'abbreviation-helper-db-on-abbr',
                         'Also show them under a meaning', this.databaseLinksOnAbbreviations, (item) => {
                             this._setOption('databaseLinksOnAbbreviations', !this.databaseLinksOnAbbreviations);
-                            item.setAttribute('checked', this.databaseLinksOnAbbreviations ? 'true' : 'false');
+                            flag(item, 'checked', this.databaseLinksOnAbbreviations);
                             this._refreshHoverFromLastState(doc);
                         }));
                     const dbPopup = submenu(popup, 'Databases');
@@ -215,7 +219,7 @@ Object.assign(AbbreviationHelper, {
                                     // yields the old value and the click undoes itself.
                                     const nowOn = !this._isDatabaseOn(db);
                                     this._setDatabaseEnabled(db.label, nowOn);
-                                    item.setAttribute('checked', nowOn ? 'true' : 'false');
+                                    flag(item, 'checked', nowOn);
                                     this._hideHoverTooltip(doc);
                                 });
                             }

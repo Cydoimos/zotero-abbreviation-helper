@@ -73,7 +73,7 @@ Object.assign(AbbreviationHelper, {
             this._forgetHover(tipDoc);
             return;
         }
-        this._chooseByNumber(event);
+        this._chooseByNumber(event, this._windowOf(doc));
     },
 
     _onReaderKeyUp(doc, event) {
@@ -119,15 +119,18 @@ Object.assign(AbbreviationHelper, {
      * links, uses); a tooltip with only a meaning leaves the keys alone.
      * This is the reliable way to choose when the reader makes clicking
      * hard. Called from the main window first and from the page, so a
-     * number already taken (its default prevented) is left alone.
+     * number already taken (its default prevented) is left alone, as is one
+     * pressed in another window than the tooltip's.
      */
-    _chooseByNumber(event) {
+    _chooseByNumber(event, window) {
         if (!event || event.defaultPrevented || event.isComposing) return;
         // Keys typed into a text field (an annotation comment, the search
         // box) are never taken.
         if (this._typingInto(event.target)) return;
         const tipDoc = this.hoverPinnedDoc;
         if (!this.hoverInteractiveTooltip || !tipDoc || !this._isHoverTooltipVisible(tipDoc)) return;
+        const itsWindow = this._windowOf(tipDoc);
+        if (window && itsWindow && window !== itsWindow) return;
         // The physical key counts, not the character it types, so the
         // shortcut works on every layout: with Shift held, the "1" key types
         // "!" on a German keyboard, and without it "&" on a French one.

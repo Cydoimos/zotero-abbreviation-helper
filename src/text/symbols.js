@@ -10,7 +10,7 @@ var NOT_ENZYMES = new Set(['base', 'database', 'nucleobase', 'case', 'phrase', '
     'lease', 'increase', 'decrease', 'crease', 'grease', 'cease', 'ease', 'erase', 'please', 'purchase',
     'chase', 'vase']);
 
-/** "kinase", "Helicases", "GTPase"; not "disease" or "metaphase". */
+/** "kinase", "Helicases"; not "disease" or "metaphase". (GTPase is a short form.) */
 function isEnzyme(word) {
     const singular = String(word).toLowerCase().replace(/s$/, '');
     return /\p{Ll}ases?$/u.test(word) && !/phase$/.test(singular) && !NOT_ENZYMES.has(singular);

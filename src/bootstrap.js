@@ -70,8 +70,9 @@ function uninstall() {
  *
  * ignoreCache: after an update, never a script of the old version next to new
  * ones.  allowUnsafeURL: newer versions of the script loader refuse a plugin's
- * jar: address without it (Mozilla bug 1974213; Zotero loads this file the same
- * way), and older ones ignore it.
+ * jar: address without it (Mozilla bug 1974213), and older ones ignore it.
+ * Zotero 11 still has the refusal switched off for older plugins, but asks for
+ * scripts to be loaded this way.
  */
 function loadScripts(rootURI) {
     try {

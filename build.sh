@@ -101,9 +101,6 @@ if [ "${1:-}" = "--check" ]; then
   done
   [ "$failed" = 0 ] || { echo; echo "FAIL: not every test passed"; exit 1; }
   echo
-  if [ -n "$(ls corpus 2>/dev/null)" ]; then
-    node eval/score.js | tail -8
-  else
-    echo "Accuracy NOT checked: no paper texts in corpus/ (see eval/score.js)."
-  fi
+  echo "Accuracy is not checked here, since the paper texts are not in the repository:"
+  echo "  node eval/benchmark/score.js test <folder with the texts>   (all 39 papers, or it fails)"
 fi

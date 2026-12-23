@@ -9,13 +9,20 @@ Object.assign(AbbreviationHelper, {
     // open pane adds itself (see settings.js).
     settingsPanes: new Set(),
     _prefPaneID: null,
+    // Settled once Zotero has registered the pane, or has failed to.
+    _paneRegistered: null,
 
     /**
      * Register the pane in Zotero's Settings window. Optional: if the API is
      * missing or registration fails, the plugin carries on and the Tools menu
      * remains the way to change settings.
      */
-    async registerPreferencePane() {
+    registerPreferencePane() {
+        this._paneRegistered = this._registerPane();
+        return this._paneRegistered;
+    },
+
+    async _registerPane() {
         try {
             if (!Zotero.PreferencePanes || !Zotero.PreferencePanes.register) {
                 this.log('PreferencePanes API unavailable; using the Tools menu only');
@@ -55,9 +62,11 @@ Object.assign(AbbreviationHelper, {
     /**
      * Open this plugin's pane in Zotero's Settings window. Falls back to
      * opening Settings at whatever pane it defaults to, which is still more
-     * useful than doing nothing.
+     * useful than doing nothing. Right after Zotero starts, the pane may not be
+     * registered yet; that is waited for.
      */
-    _openSettings(window) {
+    async _openSettings(window) {
+        if (!this._prefPaneID) await this._paneRegistered;
         try {
             const pane = this._prefPaneID || undefined;
             if (window && typeof window.openPreferences === 'function') {

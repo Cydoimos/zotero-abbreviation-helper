@@ -6,12 +6,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [2.3.0] — unreleased
 
 ### Added
+- **Zotero 11** is supported, next to Zotero 7 to 10.
 - **Many more abbreviations a paper never defines** get a meaning: a new
   glossary of 22,000, made from the abbreviations in all PubMed abstracts
   ([Allie](http://allie.dbcls.jp/)), joins the short one written by hand.
   Where an abbreviation has several meanings, the plugin goes by the fields the
   paper is about, and shows none if that leaves doubt. The tooltip says
-  "Usual meaning in PubMed". In the papers kept aside for testing, 74 % of the
+  "Usual meaning in PubMed". In the papers kept aside for testing, 73 % of the
   undefined abbreviations now get the right meaning instead of 51 %.
 - **Correct or ignore an abbreviation with a right-click** in the reader.
   **Edit “…”…** changes the meaning, in every paper; edit it again and leave
@@ -60,8 +61,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Your abbreviations file is safer.** If saving fails, the old file stays and
   you are told, where the plugin used to write over it a second time. A part
   typed in the wrong shape is named in the settings and never overwritten. The
-  last version is kept as `abbreviations.json.bak`. Spaces around an entry
-  typed by hand no longer matter.
+  last version is kept as `abbreviations.json.bak`, and a change you save in a
+  text editor at the same moment is not lost. Spaces around an entry typed by
+  hand no longer matter.
 - A stray "(;)" in a PDF, or the word "constructor" in brackets, no longer
   costs the paper all its meanings.
 - **Forget learned definitions** no longer learns the open paper again at once,
@@ -74,8 +76,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - A tooltip taller than the window scrolls, and a number key held down opens
   one page, not many.
 - Updating or closing Zotero waits for what is still being saved.
-- The plugin loads its code in a way that newer versions of Firefox, which
-  Zotero is built on, accept too; they refuse the old one.
+- Tooltips work as soon as a paper has opened in a tab, not up to 2.5 seconds
+  later.
 - Lab shorthand that means something else in medicine (TBE, PFA, CTP, TAE and
   nine others) is only explained that way in papers that speak of lab work.
 - **Abbreviations inside compounds are explained**: "PDAC-looking",
@@ -86,6 +88,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   works on abbreviations with a space, a prime or an ampersand ("Pol II",
   "3′UTR", "H&E"). "H&E" is also found when a paper defines it.
 - "SDS" is no longer taken for the plural of "SD", nor "EMS" for that of "EM".
+- **Your own definitions of EV and EVs** can differ: each then counts as it is
+  written. One alone still covers both.
+- **Other papers no longer learn a doubtful definition**: one of two that a
+  paper gives, or a list entry whose letters do not fit. If what was learned
+  cannot be read when Zotero starts, it is not written over.
 - A meaning no longer starts with a stray sign or an amount ("4%
   paraformaldehyde", "7-base pair").
 - **Abbreviation lists** with the heading on a line of its own are read, also

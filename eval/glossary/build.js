@@ -105,7 +105,7 @@ const SMALL = new Set('a an and by for from in of on or the to with'.split(' '))
 const GENERIC = new Set('protein gene type human disease cell class factor family member domain scale score index test level assay'.split(' '));
 // Words that make another thing of what they are added to: an inhibitor is not
 // the enzyme, a vaccine not the virus.
-const DISTINCT = new Set(('receptor inhibitor antagonist agonist blocker vaccine deficiency deficient ligand substrate analog analogue precursor '
+const DISTINCT = new Set(('receptor inhibitor antagonist agonist blocker vaccine antibody deficiency deficient ligand substrate analog analogue precursor '
   + 'alpha beta gamma delta epsilon non negative positive resistant').split(' '));
 const numbersOf = term => (glossaryKey(term).match(/\d+/g) || []).sort().join(' ');
 const wordsOf = term => (glossaryKey(term).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(w => !SMALL.has(w));
@@ -123,12 +123,23 @@ const onlyInOne = (a, b) => {
   }
   return left.concat(rest);
 };
-/** Why two meanings are the same one: '' if they are not. */
-const whySame = (a, b) => {
+/**
+ * The antibody of thyroid peroxidase (TPO) is another thing than TPO. But
+ * "anticardiolipin" or an immunoglobulin is one as it stands, and "parietal cell"
+ * is one cut short where the letters ask for it (PCA).
+ */
+const isAntibodyCutShort = (a, b, sf) => {
+  const [less, more] = a.words.length < b.words.length ? [a, b] : [b, a];
+  const fit = m => (alignLongForm(sf || '', m.term, 'both') || { quality: 0 }).quality;
+  return /^anti|immunoglobulin|\bIg[AEGM]\b/i.test(less.term) || fit(more) > fit(less);
+};
+/** Why two meanings of a short form are the same one: '' if they are not. */
+const whySame = (a, b, sf) => {
   if (flat(a.term) === flat(b.term)) return 'the same spelling';
   if ([...b.forms].some(f => a.forms.has(f))) return 'the same, an abbreviation in it written out';
   const extra = onlyInOne(a.words, b.words);
-  if (numbersOf(a.term) !== numbersOf(b.term) || extra.some(word => DISTINCT.has(word.replace(/s$/, '')))) return '';
+  const another = extra.map(word => word.replace(/ies$/, 'y').replace(/s$/, '')).filter(word => DISTINCT.has(word) && !(word === 'antibody' && isAntibodyCutShort(a, b, sf)));
+  if (numbersOf(a.term) !== numbersOf(b.term) || another.length) return '';
   if (Math.min(a.words.length, b.words.length) > 1 && (!extra.length || (extra.length === 1 && GENERIC.has(extra[0])))) return 'the same words';
   const x = flat(a.term), y = flat(b.term);
   return x.length > 8 && y.length > 8 && (x.includes(y) || y.includes(x)) ? 'one within the other' : '';
@@ -138,9 +149,9 @@ for (const [key, list] of meanings) {
   const merged = [];
   for (const m of list) {
     Object.assign(m, { forms: spelledOut(m.term), words: wordsOf(m.term) });
-    const same = merged.find(x => whySame(x, m));
+    const same = merged.find(x => whySame(x, m, m.sf));
     if (same) {
-      mergedList.push([m.sf, same.term, same.uses, m.term, m.uses, whySame(same, m)]);
+      mergedList.push([m.sf, same.term, same.uses, m.term, m.uses, whySame(same, m, m.sf)]);
       same.uses += m.uses;
     } else merged.push(m);
   }

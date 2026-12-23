@@ -10,9 +10,13 @@ check('the same words are exact, whatever their case, hyphens, spaces and notes'
   ['non-coding RNA', 'noncoding RNA'], ['\u03b2-catenin', 'beta-catenin'],
   ['polymerase chain reaction', 'polymerase chain reaction (common term; no definition found in this paper)'],
   ['nuclear factor', 'nuclear factor (usual meaning in PubMed; no definition found in this paper)']].every(([a, b]) => is(a, b) === 'exact'));
-check('one harmless word more is close', is('reactive oxygen species', 'intracellular reactive oxygen species') === 'close');
-check('one that makes another thing of it is not', is('epidermal growth factor', 'epidermal growth factor receptor') === 'partial'
-  && is('interleukin', 'interleukin 6') === 'partial' && is('protein kinase', 'protein kinase inhibitor') === 'partial');
+check('another order is close, and one word more that only says what kind of thing it is', is('protein kinase B', 'kinase B protein') === 'close'
+  && is('natural killer', 'natural killer cells') === 'close' && is('cystic fibrosis', 'cystic fibrosis disease') === 'close');
+check('any other word more makes it partial, as does one after a single word', [['epidermal growth factor', 'epidermal growth factor receptor'],
+  ['epidermal growth factor', 'epidermal growth factor kinase'], ['tumor necrosis factor', 'tumor necrosis factor antibody'], ['interleukin', 'interleukin 6'],
+  ['protein kinase', 'protein kinase inhibitor'], ['insulin', 'insulin resistance'], ['sodium', 'sodium chloride'], ['reactive oxygen species', 'intracellular reactive oxygen species'],
+  ['stem', 'stem cell']].every(([a, b]) => is(a, b) === 'partial'));
+check('and so does one word less', is('natural killer cell', 'natural killer') === 'partial');
 check('a part of it is partial, another thing wrong', is('green fluorescent protein', 'fluorescent protein') === 'partial'
   && is('ultrasound', 'United States') === 'wrong');
 check('an accepted alternative counts', grade({ lf: 'room temperature', alt: ['reverse transcription'] }, 'reverse transcription') === 'exact');
@@ -31,6 +35,21 @@ const out = (abbr, term) => ({ abbr, term });
   check('an ignored output is counted apart, not as right', p.ignored.map(o => o.abbr).join() === 'OCT,nm');
   check('and one that is in no list as such', p.unlabelled.map(o => o.abbr).join() === 'QQQ');
   check('every output is in one place', p.outputs === 6 && p.results.filter(r => r.output).length + p.ignored.length + p.unlabelled.length + p.unclear.length === 6);
+}
+{
+  // Two pairs of the test papers: one letter apart, and nothing to do with each other.
+  const nerves = { defined: [{ sf: 'CNS', lf: 'central nervous system' }], undefined: [{ sf: 'CN', lf: 'cranial nerve' }], ignore: [] };
+  const grades = (labels, ...outputs) => scorePaper(labels, outputs).results.map(r => r.label.sf + ' ' + r.grade).join();
+  check('CN and CNS are two labels', grades(nerves, out('CN', 'cranial nerve'), out('CNS', 'central nervous system')) === 'CNS exact,CN exact');
+  check('and the meaning of one is wrong for the other', grades(nerves, out('CNS', 'cranial nerve')) === 'CNS wrong,CN missing');
+  check('EV and EVs are one only if they mean the same', grades({ defined: [{ sf: 'EVs', lf: 'extracellular vesicles' }, { sf: 'EV', lf: 'expected value' }] },
+    out('EV', 'expected value'), out('EVs', 'extracellular vesicles')) === 'EVs exact,EV exact');
+  check('a plural answers a singular, a capital S only from three letters on', grades({ defined: [{ sf: 'EV', lf: 'extracellular vesicle' }, { sf: 'LNP', lf: 'lipid nanoparticle' },
+    { sf: 'CN', lf: 'cranial nerve' }] }, out('EVs', 'extracellular vesicles'), out('LNPS', 'lipid nanoparticles'), out('CNS', 'cranial nerves')) === 'EV exact,LNP exact,CN missing');
+  check('the same spelling goes before other capitals', grades({ defined: [{ sf: 'Pa', lf: 'pascal' }, { sf: 'PA', lf: 'phosphatidic acid' }] },
+    out('PA', 'phosphatidic acid'), out('Pa', 'pascal')) === 'Pa exact,PA exact');
+  const ignored = scorePaper({ ignore: ['CN'] }, [out('CNS', 'central nervous system'), out('CNs', 'x')]);
+  check('an ignore list covers the plural too, and nothing else', ignored.ignored.map(o => o.abbr).join() === 'CNs' && ignored.unlabelled.map(o => o.abbr).join() === 'CNS');
 }
 {
   const p = scorePaper({ defined: [{ sf: 'AB', lf: 'antibody' }, { sf: 'ABs', lf: 'other things' }], ignore: [] }, [out('AB', 'antibody')]);

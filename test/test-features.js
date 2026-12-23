@@ -16,6 +16,7 @@ function makeEnv(files, prefs) {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
     async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+    async copy(from, to) { FS[to] = FS[from]; },
     async writeUTF8(p, s) { FS[p] = s; }
   };
   const sb = {
@@ -247,9 +248,12 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   // ---------- 6. stability ----------
   ({ H } = makeEnv({}));
   H.init({ id: 'x', version: '1', rootURI: 'r://' });
-  for (let i = 0; i < H.CACHE_LIMIT + 25; i++) H._cacheResult(i, [{ abbr: 'X' + i, term: 't' }]);
+  await H._dictionariesReady;
+  H._extractTextForItem = async () => 'x';
+  for (let i = 0; i < H.CACHE_LIMIT + 25; i++) await H._pairsForItem({ id: i, key: 'K' + i });
   check('scan cache is bounded', H.cache.size === H.CACHE_LIMIT, 'size=' + H.cache.size);
   check('cache keeps the most recent entries', H.cache.has(H.CACHE_LIMIT + 24) && !H.cache.has(0));
+  check('and so are the texts', H.textCache.size === H.TEXT_CACHE_LIMIT && H.textCache.has(H.CACHE_LIMIT + 24));
 
   // The startup timeout must be cancellable, so disabling the plugin early
   // cannot leave a scan pending after shutdown.

@@ -119,9 +119,11 @@ var LIKELY = 0.8, NEARLY_CERTAIN = 0.95;
 
 /**
  * How certain a meaning must be to be shown. At these limits about 19 in 20
- * are right. Two letters are more often a product or a code. What is used once
- * has to be nearly certain and stand by itself. A word that the paper also
- * writes in lowercase may only be stressed, unless it is there three times.
+ * are right, though one in six in other words than the paper's own (see
+ * eval/glossary/README.md). Two letters are more often a product or a code.
+ * What is used once has to be nearly certain and stand by itself. A word that
+ * the paper also writes in lowercase may only be stressed, unless it is there
+ * three times.
  */
 function howSure(key, { n, alone }, isOrdinaryWord) {
     if (n < (isOrdinaryWord ? 3 : 1)) return Infinity;

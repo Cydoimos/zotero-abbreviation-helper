@@ -155,9 +155,10 @@ var NOTES = {
  * @param {{staticDefs:Object, commonKnownDefs:Object, userDefs?:Object, ignore?:string[],
  *          library?:Object<string, Array<{term:string, papers:number}>>,
  *          pubmed?:{terms:Object<string, string>, fields:number[][]}}} dicts
- * @returns {Array<{abbr:string, term:string, source:string, certainty:string, several?:boolean}>} source
+ * @returns {Array<{abbr:string, term:string, source:string, certainty:string, unsure?:boolean}>} source
  *   is the kind of evidence ('forward', 'list', ..., 'probable', 'library', 'common-known', 'pubmed' or
- *   'user'); several is set when the paper defines the short form as two things ("a / b").
+ *   'user'); unsure is set on a definition that is good enough to show in this paper, but not to go by in
+ *   others: the letters do not confirm it, or the paper also gives the short form another meaning.
  */
 function detectAbbreviations(text, dicts) {
     const staticDefs = dicts.staticDefs || {};
@@ -200,8 +201,11 @@ function detectAbbreviations(text, dicts) {
         const other = accepted.get(key);
         if (other && other.abbr !== sf && !shareAWord(other.term, term)) key += ' as ' + sf;
         // List entries are taken as they are, but their letters may not fit.
-        const confirmed = kind === 'list' ? !!judgeCandidate(sf, term, 'both', 'key', known, listed) : kind !== 'reverse';
-        const found = { abbr: sf, term, source: kind, rank: RANK[kind], pos, confirmed }, prev = accepted.get(key);
+        const fits = kind !== 'list' || !!judgeCandidate(sf, term, 'both', 'key', known, listed);
+        // "SF (text)" fits, but does not make a second meaning worth showing.
+        const confirmed = fits && kind !== 'reverse';
+        const found = { abbr: sf, term, source: kind, rank: RANK[kind], pos, fits, confirmed }, prev = accepted.get(key);
+        const disputed = !!prev && (prev.disputed || (prev.fits && fits && !sayTheSame(prev.term, term)));
         let [best, second] = !prev || found.rank < prev.rank || (found.rank === prev.rank && pos < prev.pos) ? [found, prev] : [prev, found];
         if (second && !shareAWord(best.term, second.term)) {
             // "CC, stray text" in a list, but "cell culture (CC)" in the text.
@@ -209,6 +213,7 @@ function detectAbbreviations(text, dicts) {
             // One short form for two things: "RT, reverse transcription; RT, room temperature".
             else if (second.confirmed) best.second = best.second || second.term;
         }
+        best.disputed = disputed;
         accepted.set(key, best);
     };
     listCandidates(clean, add);
@@ -251,8 +256,8 @@ function detectAbbreviations(text, dicts) {
         .sort((a, b) => a.pos - b.pos)
         .map(p => p.source === 'probable'
             ? { abbr: p.abbr, term: p.term + ' (' + NOTES.probable + ')', source: 'probable', certainty: 'probable' }
-            : p.second ? { abbr: p.abbr, term: p.term + ' / ' + p.second, source: p.source, certainty: 'defined', several: true }
-            : { abbr: p.abbr, term: p.term, source: p.source, certainty: 'defined' });
+            : Object.assign({ abbr: p.abbr, term: p.second ? p.term + ' / ' + p.second : p.term, source: p.source, certainty: 'defined' },
+                p.disputed || !p.fits ? { unsure: true } : {}));
 
     // Short forms the paper uses at least twice without defining them get a
     // meaning from the user's other papers, else from the glossary. A
@@ -364,15 +369,27 @@ function detectAbbreviations(text, dicts) {
 
     // 6. The user's own definitions win, for short forms the paper uses. A
     //    definition of "EV" also covers a paper that writes "EVs" or only
-    //    "EV-mediated", and one of "IL-6" a paper that writes "IL6".
-    const userDefs = Object.entries(dicts.userDefs || {}).filter(([abbr, term]) => abbr && term);
+    //    "EV-mediated", and one of "IL-6" a paper that writes "IL6". But where
+    //    two spellings have a meaning each, "EV" and "EVs", say, each counts
+    //    only as it is written.
+    const mine = new Map();         // short form key -> [{ abbr, term }]
+    for (const [abbr, term] of Object.entries(dicts.userDefs || {})) {
+        if (!abbr || !term) continue;
+        const key = shortFormKey(abbr);
+        mine.set(key, (mine.get(key) || []).concat({ abbr, term }));
+    }
     const written = new Set();
-    if (userDefs.length) for (const use of [...counts.alone.keys(), ...counts.inCompounds.keys()]) written.add(shortFormKey(use));
-    for (const [abbr, term] of userDefs) {
-        const same = pairs.filter(p => sameShortForm(p.abbr, abbr));
-        for (const p of same) Object.assign(p, { term, source: 'user', certainty: 'user' });
-        if (!same.length && (written.has(shortFormKey(abbr)) || forms(abbr).some(countOf))) {
-            pairs.push({ abbr, term, source: 'user', certainty: 'user' });
+    if (mine.size) for (const use of [...counts.alone.keys(), ...counts.inCompounds.keys()]) written.add(shortFormKey(use));
+    for (const [key, defs] of mine) {
+        const shown = pairs.filter(p => shortFormKey(p.abbr) === key);
+        const oneMeaning = defs.every(d => sameMeaning(d.term, defs[0].term));
+        for (const p of shown) {
+            const def = defs.find(d => d.abbr === p.abbr) || (oneMeaning ? defs[0] : null);
+            if (def) Object.assign(p, { term: def.term, source: 'user', certainty: 'user' });
+        }
+        const isUsed = oneMeaning ? () => written.has(key) || forms(defs[0].abbr).some(countOf) : ({ abbr }) => countOf(abbr) + compoundUses(abbr) > 0;
+        for (const def of oneMeaning ? defs.slice(0, shown.length ? 0 : 1) : defs.filter(d => !shown.some(p => p.abbr === d.abbr))) {
+            if (isUsed(def)) pairs.push({ abbr: def.abbr, term: def.term, source: 'user', certainty: 'user' });
         }
     }
     // Ignoring a short form ignores its singular, plural and other spellings too.

@@ -3,8 +3,10 @@
  */
 
 Object.assign(AbbreviationHelper, {
-    // The last word looked up: { itemID, word, count, result }.
+    // The last word looked up: { text, generation, word, count, result }.
     _usesMemo: null,
+    // The paper whose text is being read again for this, by item id.
+    _usesWaitFor: null,
 
     /**
      * The first uses of a word in the paper on screen (tooltip 3), as
@@ -21,12 +23,18 @@ Object.assign(AbbreviationHelper, {
             return null;
         }
         // The last result is kept: pointing at the same word again is free.
-        const memo = this._usesMemo;
-        const result = memo && memo.itemID === itemID && memo.word === word && memo.count === this.usesCount
+        const memo = this._usesMemo, generation = this._mapGeneration;
+        const result = memo && memo.text === text && memo.generation === generation && memo.word === word && memo.count === this.usesCount
             ? memo.result : findUses(text, word, Math.max(1, this.usesCount), 15,
-                plural => isNameOfItsOwn(plural, word, this.dictionaries || {}));
-        this._usesMemo = { itemID, word, count: this.usesCount, result };
+                plural => isNameOfItsOwn(plural, word, this.dictionaries || {}), form => this._isAnotherEntry(form, word));
+        this._usesMemo = { text, generation, word, count: this.usesCount, result };
         return result;
+    },
+
+    /** Has the paper a meaning for this form that is not the word's: EVs and EV, where it uses both? */
+    _isAnotherEntry(form, word) {
+        const entry = this.activeHoverMap.get(form), itself = this.activeHoverMap.get(word);
+        return !!entry && !!itself && entry.abbr === form && entry !== itself && entry.term !== itself.term;
     },
 
     /**
@@ -34,13 +42,15 @@ Object.assign(AbbreviationHelper, {
      * the pointer is on by then, if it is still in that paper.
      */
     _readTextThenRedraw(itemID) {
-        if (this._textReads.has(itemID)) return;
+        if (this._usesWaitFor === itemID) return;
+        this._usesWaitFor = itemID;
         Zotero.Items.getAsync(itemID)
-            .then(item => this._textForItem(item))
+            .then(async item => this._textForItem(item, await this._fileTime(item)))
+            .catch(e => this.log('Could not read the text for where a word is used: ' + e))
             .then(() => {
-                if (!this._stopped && this.lastHoverState && this.activeHoverItemID === itemID) this._renderHoverFromState(this.lastHoverState);
-            })
-            .catch(e => this.log('Could not read the text for where a word is used: ' + e));
+                this._usesWaitFor = null;
+                if (!this._stopped && this.lastHoverState && this.activeHoverItemID === itemID && this.textCache.has(itemID)) this._renderHoverFromState(this.lastHoverState);
+            });
     },
 
     /**

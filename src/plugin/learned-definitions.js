@@ -22,9 +22,18 @@ Object.assign(AbbreviationHelper, {
     _libraryIndex: null,
     // Grows with every change to the learned definitions.
     _learnedState: 0,
+    // How often "Forget" was pressed. A paper being read at that moment is not
+    // learned from when it is done (see _pairsForItem).
+    _forgets: 0,
     // Papers open while their definitions were forgotten; they are learned
     // from again once they have been closed.
     _notLearnedFrom: new Set(),
+    // Papers and attachments deleted since Zotero started, as "library/key".
+    _deleted: new Set(),
+    // The file is there but could not be read: nothing is written over it.
+    _libraryUnread: false,
+    // The file could not be deleted, so "Forget" is not done yet (for Settings).
+    forgetFailed: false,
     _librarySaveTimer: null,
     _libraryWrites: null,       // the last write, for the next one to wait for
     LIBRARY_SAVE_DELAY: 2000,
@@ -64,18 +73,31 @@ Object.assign(AbbreviationHelper, {
     async _loadLibrary() {
         // Filled in through this name: "Forget" may put a new store in place meanwhile.
         const store = this.libraryStore = { items: {} };
-        const file = this._libraryPath();
-        if (!file) return;
         try {
-            const io = await this._getIOUtils();
-            if (!(await io.exists(file))) return;
-            const raw = JSON.parse(await io.readUTF8(file));
-            if (raw) store.items = this._plainObject(raw.items);
+            store.items = await this._readLibraryFile();
+            this._libraryUnread = false;
         } catch (e) {
-            // A damaged file only costs the meanings learned so far.
-            this.log('Could not read the library definitions; starting afresh: ' + e);
+            this._libraryUnread = true;
+            this.log('Could not read the library definitions; tried again before anything is saved: ' + e);
         }
         this._learnedChanged();
+    },
+
+    /**
+     * What is on disk, { store key: definitions }. Throws when the file cannot
+     * be read. One that can, but holds something else, only costs the meanings
+     * learned so far.
+     */
+    async _readLibraryFile() {
+        const file = this._libraryPath(), io = await this._getIOUtils();
+        if (!file || !(await io.exists(file))) return {};
+        const text = await io.readUTF8(file);
+        try {
+            return this._plainObject(this._plainObject(JSON.parse(text)).items);
+        } catch (e) {
+            this.log('The library definitions are damaged; starting afresh: ' + e);
+            return {};
+        }
     },
 
     /**
@@ -133,17 +155,24 @@ Object.assign(AbbreviationHelper, {
     _learnFrom(item, pairs) {
         if (this._stopped || !this.useLibraryDefinitions || !this.hoverEnabled || this._notLearnedFrom.has(item.id)) return;
         const key = this._libraryKey(item);
-        if (key) this._rememberDefinitions(key, pairs);
+        if (key && !this._isDeleted(key)) this._rememberDefinitions(key, pairs);
+    },
+
+    /** Has the paper of a store key, or the attachment, been deleted from Zotero? */
+    _isDeleted(key) {
+        const [library, paper, attachment] = key.split('/');
+        return this._deleted.has(library + '/' + paper) || this._deleted.has(library + '/' + attachment);
     },
 
     /**
-     * Keep the definitions a paper gives: only those the letters confirm, and
-     * no short form it uses for two things (EVs and EV, say).
+     * Keep the definitions a paper gives: not those that are `unsure` (see
+     * detectAbbreviations), and no short form it uses for two things (EVs and
+     * EV, say).
      */
     _rememberDefinitions(key, pairs) {
         const defined = (pairs || []).filter(p => p.certainty === 'defined'), times = new Map(), defs = {};
         for (const p of defined) times.set(shortFormKey(p.abbr), (times.get(shortFormKey(p.abbr)) || 0) + 1);
-        for (const p of defined) if (!p.several && times.get(shortFormKey(p.abbr)) === 1) defs[p.abbr] = p.term;
+        for (const p of defined) if (!p.unsure && times.get(shortFormKey(p.abbr)) === 1) defs[p.abbr] = p.term;
         const items = this.libraryStore.items;
         if (JSON.stringify(items[key] || {}) === JSON.stringify(defs)) return;
         if (Object.keys(defs).length) items[key] = defs;
@@ -165,12 +194,15 @@ Object.assign(AbbreviationHelper, {
      * again only once they have been closed and opened again: asking to
      * forget and finding one paper learned at once looks like it failed.
      * Deleting the file by hand while Zotero runs would not be enough: the
-     * copy in memory would be saved again. Rejects when the file stays.
+     * copy in memory would be saved again. Rejects when the file stays as it
+     * was, neither deleted nor emptied; "Forget" can then be pressed again.
      */
     async _forgetLibrary() {
         if (this._librarySaveTimer) clearTimeout(this._librarySaveTimer);
         this._librarySaveTimer = null;
+        this._forgets++;
         this.libraryStore = { items: {} };
+        this._libraryUnread = false;
         this._learnedChanged();
         this._notLearnedFrom = this._openItemIDs();
         try {
@@ -178,8 +210,13 @@ Object.assign(AbbreviationHelper, {
                 const file = this._libraryPath();
                 if (!file) return;
                 const io = await this._getIOUtils();
-                if (await io.exists(file)) await io.remove(file);
+                if (!(await io.exists(file))) return;
+                try { await io.remove(file); } catch (e) { await this._writeLibraryFile(io, file); }
             });
+            this.forgetFailed = false;
+        } catch (e) {
+            this.forgetFailed = true;
+            throw e;
         } finally {
             await this._redetect();
         }
@@ -189,36 +226,27 @@ Object.assign(AbbreviationHelper, {
     _learnAgainOnceClosed() {
         if (!this._notLearnedFrom.size) return;
         const open = this._openItemIDs();
-        for (const id of [...this._notLearnedFrom]) {
-            if (open.has(id)) continue;
-            this._notLearnedFrom.delete(id);
-            // What is kept of it was found without learning from it. Dropped, it
-            // is read, and learned from, when it is opened again.
-            this._dropPaper(id);
-            if (this.activeHoverItemID === id) this._setActiveHoverPairs(null, []);
-        }
+        for (const id of [...this._notLearnedFrom]) if (!open.has(id)) this._notLearnedFrom.delete(id);
     },
 
     /**
-     * Items were deleted from Zotero for good: so is what they taught.
-     * `details` is what Zotero tells about them, by id: { libraryID, key }.
+     * Items were deleted from Zotero for good: so is what they taught, and
+     * every meaning shown because of it. `details` is what Zotero tells about
+     * them, by id: { libraryID, key }.
      */
     _forgetDeleted(ids, details) {
-        const items = (this.libraryStore && this.libraryStore.items) || {};
-        const gone = new Set();
+        const items = this.libraryStore.items;
         for (const id of ids || []) {
             const { libraryID, key } = (details && details[id]) || {};
-            if (key) gone.add((libraryID != null ? libraryID : '') + '/' + key);
+            if (key) this._deleted.add((libraryID != null ? libraryID : '') + '/' + key);
             this._dropPaper(id);
         }
-        const obsolete = Object.keys(items).filter(k => {
-            const [library, paper, attachment] = k.split('/');
-            return gone.has(library + '/' + paper) || gone.has(library + '/' + attachment);
-        });
+        const obsolete = Object.keys(items).filter(key => this._isDeleted(key));
         if (!obsolete.length) return;
-        for (const k of obsolete) delete items[k];
+        for (const key of obsolete) delete items[key];
         this._learnedChanged();
         this._scheduleLibrarySave();
+        this._redetect();
     },
 
     /** Save a moment after the last change, so opening papers in a row writes once. */
@@ -254,15 +282,29 @@ Object.assign(AbbreviationHelper, {
             const file = this._libraryPath();
             if (!file) return;
             const io = await this._getIOUtils();
+            if (this._libraryUnread) {
+                // Read at last, or nothing is written; what was learned since counts.
+                const store = this.libraryStore, onDisk = Object.entries(await this._readLibraryFile());
+                store.items = Object.assign(Object.fromEntries(onDisk.filter(([key]) => !this._isDeleted(key))), store.items);
+                this._libraryUnread = false;
+                this._learnedChanged();
+            }
             await io.makeDirectory(this._joinPath(Zotero.DataDirectory.dir, 'abbreviation-helper'), { ignoreExisting: true });
-            // Taken when the write starts, so it holds every change made until then.
-            const text = JSON.stringify({
-                _comment: 'Definitions read in the papers you opened, used for papers that do not define an '
-                    + 'abbreviation. Kept by Abbreviation Helper; forget them in its settings.',
-                version: 1,
-                items: this.libraryStore.items
-            });
-            await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
+            await this._writeLibraryFile(io, file);
+            if (!this.forgetFailed) return;
+            this.forgetFailed = false;
+            this._tellSettings();
         });
+    },
+
+    /** Write what is learned now, through a temporary file that then takes its place. */
+    async _writeLibraryFile(io, file) {
+        const text = JSON.stringify({
+            _comment: 'Definitions read in the papers you opened, used for papers that do not define an '
+                + 'abbreviation. Kept by Abbreviation Helper; forget them in its settings.',
+            version: 1,
+            items: this.libraryStore.items
+        });
+        await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
     }
 });

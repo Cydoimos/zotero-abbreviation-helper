@@ -14,6 +14,10 @@ function sectionProblem(name, value) {
     return typeof value === 'object' && !isList ? '' : '"' + name + '" has to have its entries in braces, such as { "ABC": "meaning" }.';
 }
 
+// The address of a database: http(s), then a host without a name or password
+// before it, and with nothing in it that a host cannot hold.
+var WEB_ADDRESS = /^https?:\/\/(?:[\p{L}\p{N}_](?:[\p{L}\p{N}._-]*[\p{L}\p{N}_])?|\[[\da-f:.]+\])(?::\d{1,5})?(?:[/?#]|$)/iu;
+
 Object.assign(AbbreviationHelper, {
     // Abbreviation dictionaries, loaded from the bundled data/abbreviations.json
     // and data/glossary.json, plus an optional user-editable file in the Zotero
@@ -143,17 +147,32 @@ Object.assign(AbbreviationHelper, {
         };
         const filled = v => typeof v === 'string' && !!v.trim();
         // A named section's usable entries, each as `read` returns it (null: not usable).
-        const entries = (name, read) => Object.fromEntries(Object.entries(section(name)).map(([sf, value]) => {
-            const entry = sf.trim() ? read(value) : null;
-            if (entry === null) leftOut.push('"' + sf + '" in "' + name + '" has no meaning in quotes.');
-            return entry === null ? null : [sf.trim(), entry];
-        }).filter(Boolean));
+        const entries = (name, read) => {
+            const usable = new Map();
+            for (const [written, value] of Object.entries(section(name))) {
+                const sf = written.trim(), entry = sf ? read(value, sf) : null;
+                if (entry === null) {
+                    leftOut.push('"' + written + '" in "' + name + '" has no meaning in quotes.');
+                    continue;
+                }
+                // "EV" and "EV ": the one written without spaces counts.
+                if (usable.has(sf)) leftOut.push('"' + sf + '" is in "' + name + '" twice, once with a space before or after it.');
+                if (!usable.has(sf) || written === sf) usable.set(sf, entry);
+            }
+            return Object.fromEntries(usable);
+        };
         const meaning = v => (filled(v) ? v : null);
-        // A glossary meaning is { term, ambiguity, context }; a plain text counts too.
-        const option = v => filled(v) ? { term: v, ambiguity: 'low' }
-            : v && filled(v.term) ? Object.assign({}, v, { context: [].concat(v.context || []) }) : null;
-        const options = v => {
-            const all = [].concat(v).map(option);
+        // A glossary meaning is { term, ambiguity, context }; a plain text counts
+        // too. An empty context would be found in every paper.
+        const option = (v, sf) => {
+            if (filled(v)) return { term: v, ambiguity: 'low' };
+            if (!v || !filled(v.term)) return null;
+            const all = [].concat(v.context || []), context = all.filter(filled);
+            if (context.length < all.length) leftOut.push('The "context" of "' + sf + '" has an entry that is not a text.');
+            return Object.assign({}, v, { context });
+        };
+        const options = (v, sf) => {
+            const all = [].concat(v).map(one => option(one, sf));
             return all.includes(null) ? null : all;
         };
         return {
@@ -167,8 +186,8 @@ Object.assign(AbbreviationHelper, {
             // Database lookup links.
             databases: section('databases').filter(d => {
                 if (!d || !filled(d.label)) return false;
-                const ok = /^https?:\/\/[^\s/]/i.test(d.url);
-                if (!ok) leftOut.push('The address of the database "' + d.label + '" has to start with https:// or http://.');
+                const ok = WEB_ADDRESS.test(String(d.url).replace(/\{(?:q|raw)\}/g, 'x'));
+                if (!ok) leftOut.push('The address of the database "' + d.label + '" has to be a web address, starting with https:// or http://, without a user name or password.');
                 return ok;
             }),
             leftOut

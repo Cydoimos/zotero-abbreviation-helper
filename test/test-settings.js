@@ -21,7 +21,10 @@ function makeEl(tag, doc) {
     disabled: false, checked: false, defaultChecked: false, value: '', style: {},
     _attrs: {}, _listeners: {},
     classList: { _s: new Set(), add(c) { this._s.add(c); }, contains(c) { return this._s.has(c); } },
+    /* As in test-menu.js: "true" or not there, nothing else, is the same in
+     * every version of Zotero. */
     setAttribute(k, v) {
+      if (/^(checked|disabled|hidden)$/.test(k) && String(v) !== 'true') throw new Error(k + '="' + v + '" means different things in different versions of Zotero');
       this._attrs[k] = String(v);
       if (k === 'id') { this.id = String(v); doc._store[this.id] = this; }
       if (k === 'checked') this.checked = String(v) === 'true';
@@ -83,6 +86,7 @@ function makeHelper(files, prefs) {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
     async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+    async copy(from, to) { FS[to] = FS[from]; },
     async writeUTF8(p, s) { FS[p] = s; }
   };
   const Z = {
@@ -348,7 +352,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   // Zotero 7 has PreferencePanes; if a build ever lacks it the plugin must
   // still load, falling back to the Tools menu.
   check('registration survives a missing API', await H.registerPreferencePane() === null);
-  // Asynchronous, as in Zotero 7 to 10.
+  // Asynchronous, as in Zotero 7 to 11.
   Z.PreferencePanes = { register: async (o) => { Z._registered = o; return 'pane-1'; }, unregister: (id) => { Z._unregistered = id; } };
   check('registration returns an id when available', await H.registerPreferencePane() === 'pane-1' && H._prefPaneID === 'pane-1');
   check('registered with the plugin id', Z._registered.pluginID === 'abbreviation-helper@cydoimos.github.io');
@@ -429,12 +433,15 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   check('every file named in a comment or doc actually exists',
     missing.length === 0, [...new Set(missing)].join(', ') || 'all resolve');
 
-  // ---------- 11. the pane starts without relying on onload ----------
+  // ---------- 11. the pane starts by itself, once its markup is there ----------
   const paneScript = fs.readFileSync(SRC_DIR + '/settings.js', 'utf8');
-  check('the script self-starts rather than trusting the onload attribute',
-    /setInterval\(/.test(paneScript) && /AbbrevSettings\.init\(\)/.test(paneScript));
-  check('init is idempotent so onload and self-start cannot collide',
-    /_initialised/.test(paneScript));
+  check('the markup has no handlers of its own, which Zotero 11 does not run', !/\son[a-z]+\s*=/.test(XHTML));
+  const late = { document: { getElementById: () => null, addEventListener() {} }, setInterval, clearInterval, Zotero: { debug() {} } };
+  vm.runInNewContext(paneScript, late);
+  const wasThere = late.AbbrevSettings._initialised;
+  late.document.getElementById = id => id === 'abbrev-settings-root' ? {} : null;
+  await new Promise(resolve => setTimeout(resolve, 120));
+  check('the script starts the pane when the markup comes after it', wasThere === false && late.AbbrevSettings._initialised === true);
 
   console.log('');
   console.log(pass ? 'ALL PREFERENCE PANE TESTS PASSED' : 'SOME PREFERENCE PANE TESTS FAILED');

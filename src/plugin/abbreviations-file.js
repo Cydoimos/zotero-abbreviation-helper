@@ -75,42 +75,46 @@ Object.assign(AbbreviationHelper, {
         const file = this._userDictionaryPath();
         if (!file) return null;
         const io = await this._getIOUtils();
-        if (await io.exists(file)) return this._normaliseDictionaries(await this._readUserConfig(io, file));
+        if (await io.exists(file)) return this._normaliseDictionaries((await this._readUserConfig(io, file)).config);
         await this._ensureUserDictionaryFile();
         return null;
     },
 
     /**
-     * The abbreviations file as an object. If it cannot be read or is not a
-     * JSON object, this throws with the reason in words for the user (`why`),
-     * so nothing ever writes over a file it could not read. A file that is
-     * empty although the last version kept beside it was not (a disk that was
-     * full, a crash of the computer) is read from that version.
+     * The abbreviations file: its `text`, and what that says (`config`, an
+     * object). If it cannot be read or is not a JSON object, this throws with
+     * the reason in words for the user (`why`), so nothing ever writes over a
+     * file it could not read. A file that is empty although the last version
+     * kept beside it was not (a disk that was full, a crash of the computer) is
+     * read from that version.
      */
     async _readUserConfig(io, file) {
-        const unreadable = why => Object.assign(new Error('Abbreviations file: ' + why), { why });
-        let text;
+        let text, used;
         try {
-            text = await io.readUTF8(file);
+            text = used = await io.readUTF8(file);
             const backup = file + this.BACKUP;
             if (!text.trim() && await io.exists(backup)) {
-                text = await io.readUTF8(backup);
+                used = await io.readUTF8(backup);
                 this.log('The abbreviations file is empty; using the version before the last change');
             }
         } catch (e) {
-            throw unreadable('It could not be opened (' + String((e && e.message) || e) + ').');
+            throw this._fileProblem('It could not be opened (' + String((e && e.message) || e) + ').');
         }
-        if (!text.trim()) return {};
-        let raw;
+        let config = {};
         try {
-            raw = JSON.parse(text);
+            if (used.trim()) config = JSON.parse(used);
         } catch (e) {
-            throw unreadable('It is not valid JSON (' + String((e && e.message) || e) + '). Comments are not allowed in JSON.');
+            throw this._fileProblem('It is not valid JSON (' + String((e && e.message) || e) + '). Comments are not allowed in JSON.');
         }
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-            throw unreadable('It must contain a JSON object, starting with { and ending with }.');
+        if (!config || typeof config !== 'object' || Array.isArray(config)) {
+            throw this._fileProblem('It must contain a JSON object, starting with { and ending with }.');
         }
-        return raw;
+        return { text, config };
+    },
+
+    /** An error whose reason is told to the user, with what to do about it. */
+    _fileProblem(why, whatToDo = 'Open the file, correct it, then reload it.') {
+        return Object.assign(new Error('Abbreviations file: ' + why), { why, whatToDo });
     },
 
     /**
@@ -120,25 +124,29 @@ Object.assign(AbbreviationHelper, {
      * written. Everything else in the file is kept as it is.
      *
      * Every edit starts from the file rather than from memory, and edits run
-     * one at a time, so two changes made in quick succession both survive. A
-     * file or section that cannot be read is never written: the promise
-     * rejects, as it does when saving fails, and the file stays exactly as it
-     * was. Resolves true once the change is saved, false if there was none.
+     * one at a time, so two changes made in quick succession both survive. So
+     * does one made in a text editor meanwhile: if the file is no longer what
+     * was read, the change is made again, to what it is now. A file or section
+     * that cannot be read is never written: the promise rejects, as it does when
+     * saving fails, and the file stays exactly as it was. Resolves true once the
+     * change is saved, false if there was none.
      */
     _editUserConfig(section, change) {
         const run = async () => {
             const file = await this._ensureUserDictionaryFile();
             if (!file) throw new Error('No Zotero data directory');
             const io = await this._getIOUtils();
-            const onDisk = await this._readUserConfig(io, file);
-            const why = sectionProblem(section, onDisk[section]);
-            if (why) throw Object.assign(new Error('Abbreviations file: ' + why), { why });
-            const config = Object.assign(this._starterUserConfig(), onDisk);
-            const changed = change(onDisk[section] == null ? this._starterUserConfig()[section] : onDisk[section]);
-            if (changed === null) return false;
-            config[section] = changed;
-            await this._writeUserConfig(io, file, config);
-            return true;
+            for (let attempt = 0; attempt < 5; attempt++) {
+                const { text, config } = await this._readUserConfig(io, file);
+                const why = sectionProblem(section, config[section]);
+                if (why) throw this._fileProblem(why);
+                const starter = this._starterUserConfig();
+                const changed = change(config[section] == null ? starter[section] : config[section]);
+                if (changed === null) return false;
+                const edited = Object.assign(starter, config, { [section]: changed });
+                if (await this._writeUserConfig(io, file, text, edited)) return true;
+            }
+            throw this._fileProblem('Another program keeps changing it.', 'Try again in a moment.');
         };
         const result = this._configQueue.then(run, run);
         this._configQueue = result.catch(() => {});
@@ -149,23 +157,27 @@ Object.assign(AbbreviationHelper, {
      * Write the abbreviations file through a temporary file that is then moved
      * into place, so a crash part-way through cannot leave it half-written.
      * There is no other way to write it: if this fails, the change is not
-     * saved and the old file is still there. The version before the change is
-     * kept as well.
+     * saved and the old file is still there. The version before the change
+     * (`text`) is kept first, and without that nothing is changed. False, and
+     * nothing written, when the file is not that version any more.
      */
-    async _writeUserConfig(io, file, config) {
-        try {
-            if ((await io.readUTF8(file)).trim()) await io.copy(file, file + this.BACKUP);
-        } catch (e) {
-            this.log('Could not keep the version before this change: ' + e);
+    async _writeUserConfig(io, file, text, config) {
+        if (text.trim()) {
+            try { await io.copy(file, file + this.BACKUP); }
+            catch (e) {
+                throw this._fileProblem('The copy of its last version, abbreviations.json.bak, could not be made ('
+                    + String((e && e.message) || e) + ').', 'Close whatever has that copy open, or delete it, then try again.');
+            }
         }
+        if (await io.readUTF8(file) !== text) return false;
         await io.writeUTF8(file, JSON.stringify(config, null, 2), { tmpPath: file + '.tmp', flush: true });
+        return true;
     },
 
     /** One sentence saying why a change was not saved, for alerts and the Settings pane. */
     _saveFailedMessage(error) {
-        const why = (error && error.why) || this.userFileError;
-        return why ? 'Nothing was saved, because of a problem with your abbreviations file. ' + why
-            + ' Open the file, correct it, then reload it.'
+        const problem = error && error.why ? error : this.userFileError && this._fileProblem(this.userFileError);
+        return problem ? 'Nothing was saved, because of a problem with your abbreviations file. ' + problem.why + ' ' + problem.whatToDo
             : 'Could not save the change; your abbreviations file is as it was. See the Zotero log for details.';
     },
 
@@ -255,7 +267,9 @@ Object.assign(AbbreviationHelper, {
         const name = String(abbr || '').trim();
         const meaning = String(term || '').trim();
         if (!name || !meaning) return false;
-        await this._editUserConfig('userDefs', defs => Object.assign({}, defs, { [name]: meaning }));
+        // One typed by hand with a space around it would stand in its way.
+        await this._editUserConfig('userDefs', defs => Object.assign(
+            Object.fromEntries(Object.entries(defs).filter(([sf]) => sf === name || sf.trim() !== name)), { [name]: meaning }));
         await this._reloadDictionaries(null);
         return true;
     },

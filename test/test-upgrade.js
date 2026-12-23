@@ -41,7 +41,7 @@ function start(files, prefs) {
   const FS = Object.assign({}, files);
   const P = new Map(Object.entries(prefs).map(([k, v]) => [BRANCH + k, v]));
   const tools = { id: 'menu_ToolsPopup', childNodes: [], appendChild(c) { this.childNodes.push(c); return c; } };
-  const el = tag => ({ tagName: tag, childNodes: [], _attrs: {}, setAttribute(k, v) { this._attrs[k] = String(v); },
+  const el = tag => ({ tagName: tag, childNodes: [], _attrs: {}, setAttribute(k, v) { this._attrs[k] = String(v); }, removeAttribute(k) { delete this._attrs[k]; },
     getAttribute(k) { return this._attrs[k]; }, appendChild(c) { this.childNodes.push(c); return c; },
     removeChild() {}, remove() {}, addEventListener() {}, get firstChild() { return this.childNodes[0] || null; } });
   const doc = { getElementById: id => id === 'menu_ToolsPopup' ? tools : (tools.childNodes.find(c => c.id === id) || null),
@@ -53,6 +53,7 @@ function start(files, prefs) {
     IOUtils: {
       async exists(p) { return p in FS; }, async makeDirectory() {},
       async readUTF8(p) { if (!(p in FS)) throw new Error('ENOENT'); return FS[p]; },
+      async copy(from, to) { FS[to] = FS[from]; },
       async writeUTF8(p, s) { FS[p] = s; }, async remove(p) { delete FS[p]; }
     },
     Zotero: {

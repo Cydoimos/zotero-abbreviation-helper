@@ -5,7 +5,7 @@
  * lost, and the plugin may not say that something was saved when it was not.
  */
 const fs = require('fs'), vm = require('vm');
-const { makeZotero, suite, gate, wait, USER, SRC } = require('./fake-zotero.js');
+const { makeZotero, suite, gate, wait, USER, LIBRARY, SRC } = require('./fake-zotero.js');
 const { check, done } = suite('FILE');
 
 const MINE = { userDefs: { EV: 'my vesicle' }, ignore: ['NEB'], databases: [], notes: 'kept for myself' };
@@ -38,8 +38,31 @@ const failure = promise => promise.then(() => null, e => e);
     check('and the user is told that it was not saved', /Could not save.*as it was/.test(H._saveFailedMessage(e)), H._saveFailedMessage(e));
     z.stop.write = null;
     z.stop.copy = new Error('No permission');
+    const f = await failure(H._setUserDefinition('ABC', 'new one'));
+    check('without a copy of the last version nothing is changed either', f && z.disk[USER] === before);
+    check('and the user is told which file is in the way', /abbreviations\.json\.bak, could not be made \(No permission\).*or delete it/.test(H._saveFailedMessage(f)), H._saveFailedMessage(f));
+    z.stop.copy = null;
     await H._setUserDefinition('ABC', 'new one');
-    check('a copy that cannot be made does not stop the change', onDisk(z).userDefs.ABC === 'new one');
+    check('then it works again', onDisk(z).userDefs.ABC === 'new one');
+  }
+
+  // ---------- changed by another program at the same moment ----------
+  {
+    const z = withFile(MINE);
+    const H = await z.start();
+    // A text editor saves between the reading and the writing.
+    const outside = JSON.stringify({ userDefs: { EV: 'typed in the editor' }, ignore: [] });
+    const copy = z.sandbox.IOUtils.copy;
+    let saves = 1;
+    z.sandbox.IOUtils.copy = async (from, to) => { await copy(from, to); if (saves-- > 0) z.disk[USER] = outside; };
+    await H._setUserDefinition('ABC', 'new one');
+    check('a change made in a text editor meanwhile is kept, and so is this one', onDisk(z).userDefs.EV === 'typed in the editor' && onDisk(z).userDefs.ABC === 'new one', z.disk[USER].slice(-120));
+    check('the last version is then the editor\'s', z.disk[USER + '.bak'] === outside);
+    let n = 0;
+    saves = Infinity;
+    z.sandbox.IOUtils.copy = async (from, to) => { await copy(from, to); z.disk[USER] = JSON.stringify({ ignore: ['N' + n++] }); };
+    const e = await failure(H._setUserDefinition('DEF', 'never'));
+    check('a file that never stands still is left alone, and that is said', /Another program keeps changing it/.test(H._saveFailedMessage(e)) && !/DEF/.test(z.disk[USER]) && n === 5, H._saveFailedMessage(e));
   }
 
   // ---------- an empty file ----------
@@ -106,6 +129,20 @@ const failure = promise => promise.then(() => null, e => e);
     check('spaces around an entry typed by hand do not matter', listed === 'EV=my vesicle', listed);
     await H._stopIgnoring('NEB'); await H._removeUserDefinition('EV');
     check('and it can be removed', onDisk(z).ignore.join() === ' PBS' && Object.keys(onDisk(z).userDefs).join() === 'GFP');
+    const twice = withFile({ userDefs: { 'EV ': 'with a space', EV: 'without', ' EV': 'with another', GFP: 'green' } });
+    const T = await twice.start();
+    check('of the same entry with and without a space, the one without counts, and it is said', T._userDefinitions().EV === 'without'
+      && T.dictionaries.leftOut.every(line => /"EV" is in "userDefs" twice/.test(line)) && T.dictionaries.leftOut.length === 2, T.dictionaries.leftOut.join(' '));
+    await T._setUserDefinition('EV', 'changed');
+    check('changing it leaves one', T._userDefinitions().EV === 'changed' && Object.keys(onDisk(twice).userDefs).sort().join() === 'EV,GFP' && !T.dictionaries.leftOut.length);
+  }
+
+  {
+    const z = withFile({ commonKnownDefs: { ZZT: [{ term: 'unrelated', ambiguity: 'high', context: ['', ' ', 5] }], ZZU: [{ term: 'by hint', ambiguity: 'high', context: ['', 'zinc'] }] } });
+    const H = await z.start();
+    const found = text => H._detectAbbreviations(text).map(p => p.abbr).join();
+    check('an empty hint is found in no paper, one with a word in it still works', found('A ZZT and ZZU. ZZT and ZZU again.') === '' && found('Zinc: a ZZT and ZZU. ZZT and ZZU again.') === 'ZZU');
+    check('and it is named', H.dictionaries.leftOut.join(' ').includes('The "context" of "ZZT"'), H.dictionaries.leftOut.join(' '));
   }
 
   // ---------- databases ----------
@@ -116,6 +153,11 @@ const failure = promise => promise.then(() => null, e => e);
     const H = await z.start();
     H.databaseLinksEnabled = true;
     check('a database needs a web address', H.dictionaries.databases.map(d => d.label).join() === 'Lab,A|B', H.dictionaries.leftOut.join(' '));
+    const web = url => H._normaliseDictionaries({ databases: [{ label: 'X', url }] }).databases.length === 1;
+    const good = ['https://ab.org', 'http://localhost:8080/?q={q}', 'http://10.0.0.7/{raw}', 'https://[::1]/{q}', 'https://m\u00fcller.de/s?x={q}&y=a b', 'https://{q}.wiki.org/', 'HTTPS://AB.ORG/#{q}'];
+    const bad = ['https://invalid host/path', 'https://', 'https:///x', 'https://user:secret@ab.org/', 'https://ab.org@evil.org/', 'https://-/', 'ab.org', '//ab.org', ' https://ab.org', 'https://a\\b.org/', 'https://ab.org:port/'];
+    check('an address needs a host, without a name or a password before it', good.every(web) && !bad.some(web), good.filter(u => !web(u)).concat(bad.filter(web)).join(' '));
+    check('the built-in databases all have one', H._bundled.databases.length > 5 && H._bundled.databases.every(d => web(d.url)));
     H._setDatabaseEnabled('A|B', false);
     check('one with a | in its name can be switched off', H._enabledDatabases().map(d => d.label).join() === 'Lab');
     H._openExternalURL('javascript:alert(1)');
@@ -186,9 +228,15 @@ const failure = promise => promise.then(() => null, e => e);
     s.parts['abbrev-settings-hover'].checked = false; s.pane._syncDependents();
     check('learned definitions can be forgotten while meanings are off', forget.disabled === false);
     await z.H._saveLibrary();
-    z.stop.remove = new Error('locked');
+    z.stop.remove = z.stop.write = new Error('locked');
     s.pane._forgetLibrary(); await wait(20);
-    check('a file that cannot be deleted is mentioned', /could not be deleted/.test(s.parts['abbrev-settings-library-error'].textContent));
+    const told = () => s.parts['abbrev-settings-library-error'].textContent;
+    check('a file that cannot be deleted is mentioned', /could not be deleted/.test(told()));
+    s.pane.refresh();
+    check('for as long as it is there, and Forget can be pressed again', /could not be deleted/.test(told()) && !forget.disabled);
+    z.stop.remove = z.stop.write = null;
+    s.pane._forgetLibrary(); await wait(20);
+    check('which then deletes it', !told() && forget.disabled && !(LIBRARY in z.disk));
 
     z.disk[USER] = JSON.stringify({ userDefs: { EV: 'my vesicle' }, ignore: 'NEB' });
     await z.H._reloadDictionaries(null);
@@ -196,6 +244,26 @@ const failure = promise => promise.then(() => null, e => e);
       .test(s.parts['abbrev-settings-file-error'].textContent) && s.names() === 'EV', s.parts['abbrev-settings-file-error'].textContent);
     s.close();
     check('a closed window is no longer told', z.H.settingsPanes.size === 0);
+  }
+
+  // ---------- opening the Settings window ----------
+  {
+    const z = makeZotero(), slow = gate(), opened = [];
+    const H = await z.start(), window = { openPreferences: pane => opened.push(pane || 'any') };
+    z.Zotero.PreferencePanes = { register: () => slow.wall.then(() => 'pane-1'), unregister() {} };
+    H.registerPreferencePane();
+    H._openSettings(window);
+    await wait(5);
+    const early = opened.length;
+    slow.open(); await wait(5);
+    check('"Settings\u2026" right after the start waits for the pane', early === 0 && opened.join() === 'pane-1', opened.join());
+    H._openSettings(window);
+    check('later it opens at once', opened.join() === 'pane-1,pane-1');
+    H.unregisterPreferencePane();
+    z.Zotero.PreferencePanes = { register: async () => { throw new Error('no'); } };
+    await H.registerPreferencePane();
+    await H._openSettings(window);
+    check('without a pane, Settings opens where it was', opened.at(-1) === 'any');
   }
 
   // ---------- preferences ----------

@@ -9,17 +9,17 @@
  *
  *   node eval/benchmark/intervals.js dev|test <text-dir> [<src folder> [<src folder of another version>]]
  */
-const { loadDetector, loadPapers, scorePaper, seededRandom } = require('./scoring.js');
+const { loadDetector, loadPapers, scorePaper, isRight, seededRandom } = require('./scoring.js');
 const [set, textDir, src, otherSrc] = process.argv.slice(2);
 if (!['dev', 'test'].includes(set) || !textDir) {
   console.log('usage: node eval/benchmark/intervals.js dev|test <text-dir> [<src folder> [<src folder of another version>]]');
   process.exit(1);
 }
-const { papers } = loadPapers(set, textDir);
+const papers = loadPapers(set, textDir);
 
 const tally = detect => papers.map(({ labels, text }) => {
   const p = scorePaper(labels, detect(text)), n = (kind, f) => p.results.filter(r => r.kind === kind && f(r)).length;
-  const right = r => r.grade === 'exact' || r.grade === 'close';
+  const right = r => isRight(r.grade);
   return {
     defined: n('defined', () => true), definedListed: n('defined', r => r.output), definedRight: n('defined', right),
     never: n('undefined', () => true), neverListed: n('undefined', r => r.output), neverRight: n('undefined', right),

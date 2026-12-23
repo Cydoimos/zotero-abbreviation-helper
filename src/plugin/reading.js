@@ -15,9 +15,10 @@ Object.assign(AbbreviationHelper, {
     // large, so only a few are kept.
     textCache: new Map(),
     TEXT_CACHE_LIMIT: 5,
-    // When each attachment's file was last changed, to notice a new one.
+    // The date of the file all that is kept of an attachment was read from.
     _fileTimes: new Map(),
-    // Readings under way, by item id: a second request waits for the first.
+    // The newest reading under way, by item id: { file, newer, text }, where
+    // `newer` is the reading that has replaced it (see _textForItem).
     _textReads: new Map(),
     // Per attachment, the ordinary words of its text that are written like a
     // symbol (see ordinaryWords). Few and small, so they outlive the text.
@@ -114,29 +115,39 @@ Object.assign(AbbreviationHelper, {
 
     /**
      * Detected pairs for an attachment, from the cache when possible. They are
-     * found again when the file has changed (or `fresh` is set), and when more
-     * has been learned from other papers since, as long as the text is still
-     * at hand: detecting takes a moment, reading a PDF can take seconds.
+     * found again when the file has changed (or `fresh` is set) and when more
+     * has been learned from other papers since. The one place where a result is
+     * kept and learned from: only if the paper is still there, and nothing was
+     * forgotten while it was read.
      */
     async _pairsForItem(item, fresh) {
-        const time = await this._fileTime(item);
-        const known = this.cache.get(item.id), sameFile = !fresh && this._fileTimes.get(item.id) === time;
-        if (known && sameFile && (known.learned === this._learnedState || !this.textCache.has(item.id))) return known.pairs;
-        if (!sameFile) this.textCache.delete(item.id);
-        const text = await this._textForItem(item);
+        const forgets = this._forgets;
         try { await this._libraryReady; } catch (e) {}
-        if (this._stopped) return [];
-        keepRecent(this._fileTimes, item.id, time, this.CACHE_LIMIT);
-        const pairs = this._detectAbbreviations(text, item);
-        this._learnFrom(item, pairs);
-        this._cacheResult(item.id, pairs);
-        this.log(`Scanned item ${item.id}: ${pairs.length} abbreviation definitions found.`);
+        const file = await this._fileTime(item);
+        const known = this._fileTimes.get(item.id) === file ? this.cache.get(item.id) : null;
+        let pairs;
+        if (!fresh && known && known.learned === this._learnedState) pairs = known.pairs;
+        else {
+            const text = await this._textForItem(item, file, fresh);
+            if (text === null || this._stopped) return [];
+            // Another request may have waited for the same text, and been first.
+            const found = this.cache.get(item.id);
+            if (found && found.learned === this._learnedState && this.textCache.get(item.id) === text) pairs = found.pairs;
+            else {
+                pairs = this._detectAbbreviations(text, item);
+                this.log(`Scanned item ${item.id}: ${pairs.length} abbreviation definitions found.`);
+            }
+        }
+        if (this._forgets === forgets) this._learnFrom(item, pairs);
+        // Kept last: what the paper itself teaches changes nothing for it.
+        keepRecent(this.cache, item.id, { pairs, learned: this._learnedState }, this.CACHE_LIMIT);
         return pairs;
     },
 
-    /** Store a scan result. */
-    _cacheResult(itemID, pairs) {
-        keepRecent(this.cache, itemID, { pairs, learned: this._learnedState }, this.CACHE_LIMIT);
+    /** What was found in this file before, although more may have been learned since; else null. */
+    async _pairsFoundBefore(item) {
+        const known = this.cache.get(item.id);
+        return known && this._fileTimes.get(item.id) === await this._fileTime(item) ? known.pairs : null;
     },
 
     /** When an attachment's file was last changed, as text ('' when unknown). */
@@ -144,26 +155,49 @@ Object.assign(AbbreviationHelper, {
         try { return String(Number(await item.attachmentModificationTime) || ''); } catch (e) { return ''; }
     },
 
-    /** Full text of an attachment, kept for the few most recently used items. */
-    async _textForItem(item) {
-        let text = this.textCache.get(item.id);
-        if (typeof text !== 'string') {
-            let reading = this._textReads.get(item.id);
-            if (!reading) {
-                reading = this._extractTextForItem(item).finally(() => this._textReads.delete(item.id));
-                this._textReads.set(item.id, reading);
-            }
-            text = await reading;
-            keepRecent(this.ordinaryCache, item.id, ordinaryWords(text), this.CACHE_LIMIT);
+    /**
+     * Full text of an attachment: the one kept, if it is of this file (`file`,
+     * see _fileTime), or read from it. A reading under way is shared, unless the
+     * file has changed since it began or `fresh` is set. The new reading then
+     * counts for whoever waited for the old one as well. Null when the paper was
+     * deleted meanwhile.
+     */
+    async _textForItem(item, file, fresh) {
+        const kept = this._fileTimes.get(item.id) === file ? this.textCache.get(item.id) : null;
+        if (!fresh && typeof kept === 'string') {
+            keepRecent(this.textCache, item.id, kept, this.TEXT_CACHE_LIMIT);
+            return kept;
         }
+        let reading = this._textReads.get(item.id);
+        if (fresh || !reading || reading.file !== file) {
+            const newer = { file, newer: null, text: null };
+            if (reading) reading.newer = newer;
+            this._textReads.set(item.id, newer);
+            newer.text = this._readText(item, newer);
+            reading = newer;
+        }
+        return reading.text;
+    },
+
+    /** Read a text and keep it, with all that is worked out from it, if this reading still counts. */
+    async _readText(item, reading) {
+        let text = '', failure = null;
+        try { text = await this._extractTextForItem(item); } catch (e) { failure = e; }
+        if (reading.newer) return reading.newer.text;
+        if (this._textReads.get(item.id) !== reading) return null;      // see _dropPaper
+        this._textReads.delete(item.id);
+        if (failure) throw failure;
+        this.cache.delete(item.id);
+        keepRecent(this._fileTimes, item.id, reading.file, this.CACHE_LIMIT);
         keepRecent(this.textCache, item.id, text, this.TEXT_CACHE_LIMIT);
+        keepRecent(this.ordinaryCache, item.id, ordinaryWords(text), this.CACHE_LIMIT);
         return text;
     },
 
     /**
      * Extract the full text of a PDF attachment with Zotero's own PDF worker.
      * `Zotero.PDFWorker.getFullText(itemID)` exists in every supported version
-     * (7.0 to 10) and returns { text, ... } with a form feed between pages.
+     * (7 to 11) and returns { text, ... } with a form feed between pages.
      * A PDF with no text layer gives an empty string, which simply yields no
      * abbreviations.
      *
@@ -206,9 +240,24 @@ Object.assign(AbbreviationHelper, {
         this.cache.clear();
     },
 
-    /** Forget everything read of one item. */
+    /** Forget everything read of one item, and a reading under way: it was deleted. */
     _dropPaper(itemID) {
+        for (const map of [this.cache, this.textCache, this.ordinaryCache, this._fileTimes, this._textReads]) map.delete(itemID);
+    },
+
+    /**
+     * A page of a paper has just been opened. If the paper's file is not the one
+     * read before, what was found in that one is dropped, before the pointer
+     * can ask for it.
+     */
+    async _dropIfReplaced(itemID) {
+        if (!this._fileTimes.has(itemID)) return;
+        const file = await this._fileTime(await Zotero.Items.getAsync(itemID));
+        if (!this._fileTimes.has(itemID) || this._fileTimes.get(itemID) === file) return;
         for (const map of [this.cache, this.textCache, this.ordinaryCache, this._fileTimes]) map.delete(itemID);
+        if (this.activeHoverItemID !== itemID) return;
+        this._setActiveHoverPairs(null, []);
+        await this._autoScanActiveReader();
     },
 
     /**

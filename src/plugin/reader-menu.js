@@ -76,9 +76,9 @@ Object.assign(AbbreviationHelper, {
     _onReaderMenu(event) {
         const c = this._contextAbbr;
         this._clearContextAbbr();
-        if (!c || this._stopped || !event || typeof event.append !== 'function') return;
+        if (!c || this._stopped || !event || !event.reader || typeof event.append !== 'function') return;
         if (Date.now() - c.at > this.CONTEXT_MS) return;
-        if (c.reader && event.reader && c.reader.itemID !== event.reader.itemID) return;
+        if (c.reader.itemID !== event.reader.itemID) return;
         const { abbr, meaning } = c;
         const window = this._windowOfReader(event.reader);
         // Given together, the two sit together, in one group of the menu.
@@ -108,9 +108,12 @@ Object.assign(AbbreviationHelper, {
      * plugin finds shows again.
      */
     async _editFromReader(abbr, meaning, window) {
-        // An own definition may be under the other number ("EVs" for "EV"):
-        // that one is changed, not a second one added. The last one counts.
-        const mine = Object.keys(this._userDefinitions()).filter(key => sameShortForm(key, abbr));
+        // The own definitions this meaning comes from: the one of this short
+        // form, or, where it has none, the one it gets as another spelling
+        // ("EVs" for "EV"). That one is changed, not a second one added.
+        const defs = this._userDefinitions(), same = Object.keys(defs).filter(key => sameShortForm(key, abbr));
+        const from = Object.hasOwn(defs, abbr) ? abbr : same.every(key => sameMeaning(defs[key], defs[same[0]])) ? same[0] : null;
+        const mine = same.filter(key => from !== null && sameMeaning(defs[key], defs[from]));
         const field = { value: meaning };
         const ok = Services.prompt.prompt(window, 'Abbreviation Helper',
             'What does \u201c' + abbr + '\u201d mean? Your meaning is used in every paper.'
@@ -119,7 +122,7 @@ Object.assign(AbbreviationHelper, {
         const entered = String(field.value || '').trim();
         if (!ok || entered === meaning) return;
         try {
-            if (entered) await this._setUserDefinition(mine.length ? mine[mine.length - 1] : abbr, entered);
+            if (entered) for (const key of mine.length ? mine : [abbr]) await this._setUserDefinition(key, entered);
             else for (const key of mine) await this._removeUserDefinition(key);
         } catch (e) {
             this._alertNotSaved(window, e);

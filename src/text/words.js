@@ -38,15 +38,23 @@ function flatten(s) { return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,
 /** Two spellings of one meaning: case, hyphens, spaces and a plural -s aside. */
 function sameMeaning(a, b) { return flatten(a).replace(/s$/, '') === flatten(b).replace(/s$/, ''); }
 
-/**
- * Do two meanings have a word in common, in any form of it (enriched,
- * enrichment)? If not, they are two different things rather than two wordings.
- */
+/** The words of a meaning, each without its ending, so that enriched and enrichment are one. */
+function stemsOf(meaning) {
+    return new Set((meaning.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !FUNCTION_WORDS.has(w))
+        .map(w => w.replace(/s$/, '').slice(0, 5)));
+}
+
+/** Do two meanings have a word in common? If not, they are two different things rather than two wordings. */
 function shareAWord(a, b) {
-    const stems = s => (s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !FUNCTION_WORDS.has(w))
-        .map(w => w.replace(/s$/, '').slice(0, 5));
-    const ofA = new Set(stems(a));
-    return stems(b).some(w => ofA.has(w));
+    const ofA = stemsOf(a);
+    return [...stemsOf(b)].some(w => ofA.has(w));
+}
+
+/** Do they say the same? Then more than half the words of the shorter one are in the other. */
+function sayTheSame(a, b) {
+    if (sameMeaning(a, b)) return true;
+    const [less, more] = [stemsOf(a), stemsOf(b)].sort((x, y) => x.size - y.size);
+    return [...less].filter(w => more.has(w)).length > less.size / 2;
 }
 
 function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }

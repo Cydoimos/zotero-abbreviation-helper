@@ -41,6 +41,12 @@ function makeEnv(prefs) {
 }
 
 /* Just enough DOM for a tooltip. */
+/** A page of a reader, as every page with listeners has one. */
+function makePage(H, reader) {
+  const doc = makeDoc();
+  H._docReader.set(doc, reader);
+  return doc;
+}
 function makeDoc() {
   const store = {};
   const mk = tag => ({
@@ -99,7 +105,7 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
   H.usesEnabled = true;
   H.textCache.set(5, TEXT);
   H._setActiveHoverPairs(5, [{ abbr: 'EV', term: 'extracellular vesicle', certainty: 'defined' }]);
-  let doc = makeDoc();
+  let doc = makePage(H, env.reader);
   let word = 'KD';
   H._wordAtPoint = () => word;
   const hover = (x, mods) => H._onReaderMouseMove(doc, Object.assign({ clientX: x || 50, clientY: 50, target: null }, mods));
