@@ -5,9 +5,9 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
  * the abbreviations file, the background scan, hover and tooltips). Each
  * section names the audit finding it guards. Zotero, the reader and the file
  * system are faked; the abbreviation detector itself is the real one. */
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
-const CODE = fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8');
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
 
 let pass = true;
@@ -60,9 +60,7 @@ function makeEnv(opts) {
   const sb = { globalThis: {}, console, IOUtils: io, Zotero,
     setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async () => ({ ok: true, json: async () => bundled }) };
-  vm.createContext(sb);
-  vm.runInContext(CODE + '\n;this.__H=AbbreviationHelper;', sb);
-  const H = sb.__H;
+  const H = loadPlugin(sb);
   return {
     H, FS, writes, worker, tabs, notifier,
     addItem(it) { items.set(it.id, it); return it; },

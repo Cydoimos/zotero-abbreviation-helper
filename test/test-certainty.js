@@ -3,7 +3,8 @@
 // definitions from the user's other papers (and their switch), and the line
 // in the tooltip that says where a meaning comes from.
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const LIBRARY = '/zotero/abbreviation-helper/library-definitions.json';
 
@@ -26,9 +27,8 @@ function makeEnv(files, prefs) {
       File: { reveal() {} }, launchFile() {}
     }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, sb, FS, P };
+  const H = loadPlugin(sb);
+  return { H, sb, FS, P };
 }
 
 let pass = true;

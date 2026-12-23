@@ -1,20 +1,12 @@
 'use strict';
-// Paths are anchored to this file so tests can be run from any directory.
-const SRC_DIR = require('path').join(__dirname, '..', 'src');
 /* Peptide sequences printed in parentheses must not be mistaken for
  * abbreviations, while genuine abbreviations of the same shape survive.
  * The passage below is synthetic: it reproduces the pattern that caused the
  * original false positives without reproducing any copyrighted text. */
-const fs = require('fs'), vm = require('vm');
+const { loadPlugin } = require('./load-plugin.js');
 
-function load(p) {
-  const c = fs.readFileSync(p, 'utf8');
-  const sb = { globalThis: {}, Zotero: { debug() {} }, console };
-  vm.createContext(sb); vm.runInContext(c + '\n;this.__H=AbbreviationHelper;', sb);
-  return sb.__H;
-}
 const dicts = require('../src/data/abbreviations.json');
-const H = load(SRC_DIR + '/abbreviation.js');
+const H = loadPlugin({ Zotero: { debug() {} }, console });
 H.dictionaries = dicts;
 
 let pass = true;

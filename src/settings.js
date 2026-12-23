@@ -23,7 +23,7 @@ var AbbrevSettings = {
     ROOT_ID: 'abbrev-settings-root',
     _initialised: false,
 
-    /** The running plugin, published on the Zotero object by abbreviation.js. */
+    /** The running plugin, published on the Zotero object when it starts (plugin/main.js). */
     get helper() {
         try { return Zotero.AbbreviationHelper || null; } catch (e) { return null; }
     },

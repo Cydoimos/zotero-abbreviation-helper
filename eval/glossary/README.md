@@ -45,7 +45,7 @@ abbreviations of two groups are defined in the same paper.
 
 ## How it is used
 
-`chooseMeaning()` in `src/abbreviation.js` weighs how common each meaning is against the
+`chooseMeaning()` in `src/text/glossary.js` weighs how common each meaning is against the
 fields of the abbreviations the paper defines itself, and favours one the paper writes out.
 The result is a score from 0 to 1 that ranks the meanings of one abbreviation. It is not a
 probability. How often it was right at each score, on the dev papers of the benchmark:

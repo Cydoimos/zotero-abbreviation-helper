@@ -1,10 +1,8 @@
 'use strict';
-// Paths are anchored to this file so tests can be run from any directory.
-const SRC_DIR = require('path').join(__dirname, '..', 'src');
 /* Smoke test for the tooltip rendering paths, which the detector diff test does
  * not cover. Uses a minimal fake DOM to check the methods still build a tooltip
  * and wire up database links after the hoverKey removal. */
-const fs = require('fs'), vm = require('vm');
+const { loadPlugin } = require('./load-plugin.js');
 
 function makeDoc() {
   const mk = (tag) => ({
@@ -30,10 +28,8 @@ function makeDoc() {
   };
 }
 
-const code = fs.readFileSync(__dirname + '/../src/abbreviation.js', 'utf8');
 const sb = { globalThis: {}, Zotero: { debug() {}, launchURL() {} }, console };
-vm.createContext(sb); vm.runInContext(code + '\n;this.__H=AbbreviationHelper;', sb);
-const H = sb.__H;
+const H = loadPlugin(sb);
 H.databaseLinksEnabled = true;      // off for a new install; these tests need it
 
 let pass = true;

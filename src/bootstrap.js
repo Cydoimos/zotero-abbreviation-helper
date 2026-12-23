@@ -1,12 +1,54 @@
 /*
  * Entry point for the Abbreviation Helper plugin.  This file defines the
  * lifecycle hooks required by Zotero (install, uninstall, startup,
- * shutdown).  On startup it loads the main implementation from
- * abbreviation.js and registers UI elements.  On shutdown it cleans up
- * any UI it added to Zotero windows.  See abbreviation.js for the
- * implementation details.
+ * shutdown).  On startup it loads the scripts listed below and registers UI
+ * elements.  On shutdown it cleans up any UI it added to Zotero windows.
+ *
+ * The plugin extracts abbreviations and their definitions from the PDF open
+ * in the Zotero reader, so a paper can be skimmed without hunting for where
+ * each term was defined.  Three kinds of tooltips appear over its words:
+ *   1 - the meaning of an abbreviation,
+ *   2 - database lookup links for names such as genes and cell lines,
+ *   3 - where a word is used in the paper, to go there.
  */
 
+// The scripts of the plugin, in the order they are loaded.  They share this
+// file's scope, so what one defines the later ones can use.  The tests, the
+// benchmark and build.sh read this list too: a new file only has to be added
+// here.
+var SCRIPTS = [
+    // Pure functions: text and tables in, data out.
+    "text/words.js",
+    "text/short-forms.js",
+    "text/alignment.js",
+    "text/paper.js",
+    "text/candidates.js",
+    "text/glossary.js",
+    "text/detector.js",
+    "text/symbols.js",
+    "text/uses.js",
+    // The plugin: one object, AbbreviationHelper, with a file for each subject.
+    "plugin/main.js",
+    "plugin/preferences.js",
+    "plugin/dictionaries.js",
+    "plugin/abbreviations-file.js",
+    "plugin/learned-definitions.js",
+    "plugin/reading.js",
+    "plugin/readers.js",
+    "plugin/background-scan.js",
+    "plugin/meanings.js",
+    "plugin/word-at-point.js",
+    "plugin/pointer.js",
+    "plugin/keys.js",
+    "plugin/tooltip.js",
+    "plugin/database-links.js",
+    "plugin/where-used.js",
+    "plugin/tools-menu.js",
+    "plugin/reader-menu.js",
+    "plugin/settings-window.js"
+];
+
+// Defined by plugin/main.js.
 var AbbreviationHelper;
 
 function log(msg) {
@@ -23,21 +65,35 @@ function uninstall() {
 }
 
 /**
- * Called when the plugin is enabled in Zotero.  Loads the main script
+ * Load the plugin's scripts into this scope, all of them or none: if one cannot
+ * be read, this throws, and nothing half-loaded is left for the hooks below.
+ *
+ * ignoreCache: after an update, never a script of the old version next to new
+ * ones.  allowUnsafeURL: newer versions of the script loader refuse a plugin's
+ * jar: address without it (Mozilla bug 1974213; Zotero loads this file the same
+ * way), and older ones ignore it.
+ */
+function loadScripts(rootURI) {
+    try {
+        for (const script of SCRIPTS) {
+            Services.scriptloader.loadSubScriptWithOptions(rootURI + script,
+                { target: globalThis, ignoreCache: true, allowUnsafeURL: true });
+        }
+    } catch (e) {
+        AbbreviationHelper = undefined;
+        throw e;
+    }
+}
+
+/**
+ * Called when the plugin is enabled in Zotero.  Loads the scripts
  * and registers menu items for all open Zotero windows.  The rootURI
  * parameter points to the directory containing this bootstrap file and
  * other plugin resources.
  */
 async function startup({ id, version, rootURI }) {
     log("Starting");
-    // Load the main plugin implementation.  Use Services.scriptloader to
-    // evaluate abbreviation.js in this global scope.  This makes the
-    // AbbreviationHelper object available.
-    Services.scriptloader.loadSubScript(rootURI + "abbreviation.js");
-    if (!AbbreviationHelper) {
-        log("Main script failed to load");
-        return;
-    }
+    loadScripts(rootURI);
     AbbreviationHelper.init({ id, version, rootURI });
 
     // Settings live in Zotero's Settings window. This is the only place they

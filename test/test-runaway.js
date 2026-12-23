@@ -1,15 +1,7 @@
 'use strict';
-// Paths are anchored to this file so tests can be run from any directory.
-const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
-function load(path) {
-  const code = fs.readFileSync(path, 'utf8');
-  const sb = { globalThis: {}, Zotero: { debug() {} }, console };
-  vm.createContext(sb); vm.runInContext(code + '\n;this.__H=AbbreviationHelper;', sb);
-  return sb.__H;
-}
+const { loadPlugin } = require('./load-plugin.js');
 const dicts = require('../src/data/abbreviations.json');
-const H = load(SRC_DIR + '/abbreviation.js');
+const H = loadPlugin({ Zotero: { debug() {} }, console });
 H.dictionaries = { staticDefs: dicts.staticDefs, commonKnownDefs: dicts.commonKnownDefs };
 
 let pass = true;

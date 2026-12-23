@@ -7,13 +7,12 @@
  * paper: only that tells whether two versions differ. Only totals are printed,
  * so it is safe on the test set. What is measured: see score.js.
  *
- *   node eval/benchmark/intervals.js dev|test <text-dir> [abbreviation.js abbreviations.json
- *        [other-abbreviation.js other-abbreviations.json]]
+ *   node eval/benchmark/intervals.js dev|test <text-dir> [<src folder> [<src folder of another version>]]
  */
 const { loadDetector, loadPapers, scorePaper, seededRandom } = require('./scoring.js');
-const [set, textDir, ...files] = process.argv.slice(2);
+const [set, textDir, src, otherSrc] = process.argv.slice(2);
 if (!['dev', 'test'].includes(set) || !textDir) {
-  console.log('usage: node eval/benchmark/intervals.js dev|test <text-dir> [plugin.js dict.json [other.js other.json]]');
+  console.log('usage: node eval/benchmark/intervals.js dev|test <text-dir> [<src folder> [<src folder of another version>]]');
   process.exit(1);
 }
 const { papers } = loadPapers(set, textDir);
@@ -36,7 +35,7 @@ const MEASURES = {
   '  listed and right ': ['neverRight', 'never'],
   'outputs not in labels': ['unlabelled', 'outputs']
 };
-const A = tally(loadDetector(files[0], files[1])), B = files[2] ? tally(loadDetector(files[2], files[3])) : null;
+const A = tally(loadDetector(src)), B = otherSrc ? tally(loadDetector(otherSrc)) : null;
 const value = (rows, sample, [part, whole]) => {
   let a = 0, b = 0;
   for (const i of sample) { a += rows[i][part]; b += rows[i][whole]; }

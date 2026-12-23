@@ -20,7 +20,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **A pause before a tooltip shows**, under Appearance: with 100, 250 or
   500 ms, a pointer passing over a word on its way elsewhere brings up
   nothing. Off by default. (By @lnatero in #4.)
-
 - **Papers opened in a window of their own** get tooltips too.
 
 ### Changed
@@ -45,6 +44,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   last result, and a PDF that was replaced is read again when you open it.
 - "Common term" and "Usual meaning in PubMed" now say "no definition found in
   this paper" rather than that there is none.
+- The code is split into 27 files by subject instead of one of 5,700 lines (see
+  Development in the README). Nothing works differently because of it.
 - The accuracy table in the README says what it measures. Its last row was
   called "outputs that are right", but only counted abbreviations that are in
   the reference labels, whatever meaning they got.
@@ -69,6 +70,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - A tooltip taller than the window scrolls, and a number key held down opens
   one page, not many.
 - Updating or closing Zotero waits for what is still being saved.
+- The plugin loads its code in a way that newer versions of Firefox, which
+  Zotero is built on, accept too; they refuse the old one.
 - Lab shorthand that means something else in medicine (TBE, PFA, CTP, TAE and
   nine others) is only explained that way in papers that speak of lab work.
 - **Abbreviations inside compounds are explained**: "PDAC-looking",

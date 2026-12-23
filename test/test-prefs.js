@@ -1,7 +1,5 @@
 'use strict';
-// Paths are anchored to this file so tests can be run from any directory.
-const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
+const { loadPlugin } = require('./load-plugin.js');
 
 const prefStore = new Map();
 const revealed = [];
@@ -26,11 +24,8 @@ global.IOUtils = {
   async readUTF8(p) { return '{}'; }
 };
 
-const code = fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8');
 const sandbox = { globalThis: {}, Zotero: mockZotero, console, IOUtils: global.IOUtils };
-vm.createContext(sandbox);
-vm.runInContext(code + '\n;this.__H = AbbreviationHelper;', sandbox);
-const H = sandbox.__H;
+const H = loadPlugin(sandbox);
 
 let pass = true;
 function check(name, cond) { console.log((cond ? 'PASS' : 'FAIL') + ' - ' + name); if (!cond) pass = false; }

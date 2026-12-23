@@ -12,20 +12,14 @@
  *   partial : right concept but truncated or with extra words attached
  *   wrong   : different concept, or a sentence fragment
  *
- * Usage: node score.js [path-to-abbreviation.js]
+ * Usage: node score.js [<src folder of another version>]
  */
-const fs = require('fs'), vm = require('vm'), path = require('path');
+const fs = require('fs'), path = require('path');
+const { loadPlugin } = require('../test/load-plugin.js');
 const ROOT = path.join(__dirname, '..');
 
-function load(p) {
-  const c = fs.readFileSync(p, 'utf8');
-  const sb = { globalThis: {}, Zotero: { debug() {} }, console };
-  vm.createContext(sb);
-  vm.runInContext(c + '\n;this.__H=AbbreviationHelper;', sb);
-  return sb.__H;
-}
 const dicts = require(path.join(ROOT, 'src/data/abbreviations.json'));
-const H = load(process.argv[2] || path.join(ROOT, 'src/abbreviation.js'));
+const H = loadPlugin({ Zotero: { debug() {} }, console }, process.argv[2]);
 H.dictionaries = { staticDefs: dicts.staticDefs, commonKnownDefs: dicts.commonKnownDefs, pubmed: require(path.join(ROOT, 'src/data/glossary.json')) };
 
 const gold = require('./gold-standard.json');

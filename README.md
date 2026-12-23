@@ -329,6 +329,20 @@ this one does:
 
 ## Development
 
+The code is in `src/`, without a build step:
+
+- `bootstrap.js` is what Zotero starts. It lists the other scripts and loads them in that
+  order into one shared scope. A new file only has to be added to that list; the tests,
+  the benchmark and `build.sh` read it too.
+- `text/` finds the abbreviations: functions that take text and return data, and know
+  nothing of Zotero. Each file uses only the ones before it. The entry point is
+  `detectAbbreviations()` in `text/detector.js`.
+- `plugin/` is everything that deals with Zotero: one object, `AbbreviationHelper`, created
+  in `plugin/main.js`. Each other file adds one subject to it, such as the tooltip, the
+  keys or the abbreviations file. A value is changed only by the file that declares it.
+- `settings.xhtml`, `settings.js` and `settings.css` are the Settings pane, which Zotero
+  loads on its own.
+
 ```
 node test/test-runaway.js    # long-form runaway guards
 node test/test-peptides.js   # peptide-sequence filtering
@@ -349,6 +363,7 @@ node test/test-definitions.js # which definition wins, and every spelling of a s
 node test/test-papers.js     # several papers at once, learning, forgetting, stopping
 node test/test-files.js      # the abbreviations file when things go wrong, and the Settings window
 node test/test-scoring.js    # the rules behind the accuracy figures
+node test/test-structure.js  # the layout above: the list, the order, who changes what
 
 node eval/benchmark/score.js dev <dir>   # accuracy on the benchmark (needs the texts)
 node eval/benchmark/intervals.js dev <dir>   # 95 % intervals, and old-vs-new differences
@@ -356,6 +371,9 @@ node eval/glossary/reliability.js <dir>      # how often the PubMed glossary is 
 node eval/score.js           # accuracy against the older gold standard (needs a corpus)
 node eval/difftest.js A B    # prove a change leaves detection unchanged
 ```
+
+`score.js`, `intervals.js` and `difftest.js` can also run another version of the plugin:
+give them its `src` folder.
 
 ### A note on the Tools menu
 
@@ -402,7 +420,7 @@ Two things that are easy to get wrong when building the `.xpi`:
 
 ```
   zip -X -9 abbreviation-helper-<version>.xpi \
-      manifest.json install.rdf bootstrap.js abbreviation.js prefs.js \
+      manifest.json install.rdf bootstrap.js prefs.js text/*.js plugin/*.js \
       settings.xhtml settings.js settings.css \
       icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json \
       data/NOTICE.txt LICENSE

@@ -4,7 +4,8 @@
  * uses, what goes before it, and loading. The detector is the real one; Zotero
  * and the file system are faked. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const read = name => JSON.parse(fs.readFileSync(SRC_DIR + '/data/' + name, 'utf8'));
 const bundled = read('abbreviations.json'), glossary = read('glossary.json');
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
@@ -26,15 +27,14 @@ function makeEnv(files, available) {
     },
     Zotero: { debug() {}, DataDirectory: { dir: '/zotero' }, Prefs: { get() {}, set() {} } }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  sb.__H.rootURI = 'resource://helper/';
+  const H = loadPlugin(sb);
+  H.rootURI = 'resource://helper/';
   return sb;
 }
 
 (async () => {
   const sb = makeEnv({}, { 'abbreviations.json': bundled, 'glossary.json': glossary });
-  const H = sb.__H;
+  const H = sb.AbbreviationHelper;
   await H._loadDictionaries();
 
   // ---------- the file ----------
@@ -150,10 +150,10 @@ function makeEnv(files, available) {
   // ---------- loading ----------
   {
     check('it is loaded with the other dictionaries', Object.keys(H.dictionaries.pubmed.terms).length === Object.keys(glossary.terms).length);
-    const mine = makeEnv({ [USER]: JSON.stringify({ userDefs: { MSA: 'mannitol salt agar' } }) }, { 'abbreviations.json': bundled, 'glossary.json': glossary }).__H;
+    const mine = makeEnv({ [USER]: JSON.stringify({ userDefs: { MSA: 'mannitol salt agar' } }) }, { 'abbreviations.json': bundled, 'glossary.json': glossary }).AbbreviationHelper;
     await mine._loadDictionaries();
     check('and stays when your own file is merged in', mine.dictionaries.pubmed && mine.dictionaries.userDefs.MSA === 'mannitol salt agar');
-    const without = makeEnv({}, { 'abbreviations.json': bundled }).__H;
+    const without = makeEnv({}, { 'abbreviations.json': bundled }).AbbreviationHelper;
     await without._loadDictionaries();
     check('a missing file is no problem', !without.dictionaries.pubmed && without.dictionaries.commonKnownDefs.PCR
       && without._detectAbbreviations('We ran a PCR on it, and the PCR was good.').length === 1);

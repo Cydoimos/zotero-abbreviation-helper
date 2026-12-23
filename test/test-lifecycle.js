@@ -2,7 +2,7 @@
 /* The plugin's life as Zotero runs it: bootstrap.js starts it, the Tools menu
  * and the Settings pane appear, a disable or update shuts it down and leaves
  * nothing behind, and it can be started again (an update or re-enable). The
- * window, Services and Zotero are faked; bootstrap.js and abbreviation.js are
+ * window, Services and Zotero are faked; bootstrap.js and the scripts it loads are
  * the real files. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
 const fs = require('fs'), vm = require('vm');
@@ -87,7 +87,13 @@ function makeZotero() {
     setInterval(fn, ms) { const t = setInterval(fn, ms); timers.add(t); return t; },
     clearInterval(t) { timers.delete(t); clearInterval(t); },
     Services: {
-      scriptloader: { loadSubScript(url) { vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox); } },
+      scriptloader: {
+        loadSubScriptWithOptions(url, { target, ignoreCache, allowUnsafeURL }) {
+          if (target !== vm.runInContext('globalThis', sandbox)) throw new Error('loaded into another scope');
+          if (!ignoreCache || !allowUnsafeURL) throw new Error('Trying to load untrusted URI.: ' + url);
+          vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox);
+        }
+      },
       wm: { addListener(l) { listeners.add(l); }, removeListener(l) { listeners.delete(l); } },
       prefs: { getBranch: () => ({ addObserver(_, o) { prefObservers.add(o); }, removeObserver(_, o) { prefObservers.delete(o); } }) }
     }
@@ -143,6 +149,24 @@ function makeZotero() {
   await z.sandbox.shutdown();
   await wait(10);
   check('and shuts down cleanly again', !z.doc.getElementById('abbreviation-helper-menu') && z.timers.size === 0);
+
+  // A script that cannot be read: all or nothing.
+  const left = [];
+  for (const script of z.sandbox.SCRIPTS) {
+    const y = makeZotero(), load = y.sandbox.Services.scriptloader;
+    const real = load.loadSubScriptWithOptions;
+    load.loadSubScriptWithOptions = (url, options) => {
+      if (url.endsWith(script)) throw new Error('cannot read ' + url);
+      return real(url, options);
+    };
+    let refused = false;
+    await y.sandbox.startup(params).catch(() => { refused = true; });
+    y.sandbox.onMainWindowLoad({ window: y.Zotero.getMainWindow() });
+    await y.sandbox.shutdown().catch(e => left.push(script + ': ' + e));
+    if (!refused || y.sandbox.AbbreviationHelper || y.Zotero.AbbreviationHelper || y.timers.size
+      || y.doc.getElementById('abbreviation-helper-menu')) left.push(script);
+  }
+  check('a script that cannot be read stops the start, and nothing half-loaded is left', !left.length, left.join(', '));
 
   console.log('\n' + (pass ? 'ALL LIFECYCLE TESTS PASSED' : 'SOME TESTS FAILED'));
   process.exit(pass ? 0 : 1);

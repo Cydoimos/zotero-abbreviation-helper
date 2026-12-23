@@ -13,7 +13,8 @@
  * 55 is the share of the PubMed papers using SPF that give it this meaning,
  * c the group of research fields the meaning belongs to.
  */
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), vm = require('vm');
+const crypto = require('crypto'), fs = require('fs'), path = require('path');
+const { loadPlugin } = require('../../test/load-plugin.js');
 const ROOT = path.join(__dirname, '..', '..'), dir = process.argv[2];
 if (!dir) { console.log('usage: node eval/glossary/build.js <folder>'); process.exit(1); }
 
@@ -26,9 +27,8 @@ const REVIEWED = JSON.parse(fs.readFileSync(path.join(__dirname, 'reviewed.json'
 
 const NUMBER_WORDS = /\b[IVX]+\b|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|mono|single|di|bi|double|dual|tri|triple|tetra|quad|penta|hexa|hepta|octa/i;
 
-const sb = { globalThis: {}, console, Zotero: { debug() {} } };
-vm.createContext(sb);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/abbreviation.js'), 'utf8'), sb);
+const sb = { console, Zotero: { debug() {} } };
+loadPlugin(sb);
 const { glossaryKey, glossaryUses, looksLikeShortForm, alignLongForm, flatten, sameMeaning, shortFormKey, singularShortForm } = sb;
 
 const sources = {};

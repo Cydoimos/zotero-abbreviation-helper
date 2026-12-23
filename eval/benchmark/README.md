@@ -50,7 +50,7 @@ plugin sees, from Zotero's own PDF worker, unlike the old `pdftotext` corpus.
 | `reconciliation-dev.md`, `reconciliation-test.md` | Every label changed after the blind pass, and why |
 | `candidates.js` | Lists every place a paper might define or use an abbreviation, for labelling by hand |
 | `scoring.js` | The rules for comparing the plugin with the labels, shared by the next two |
-| `score.js` | Scores a version of the plugin against the labels |
+| `score.js` | Scores the plugin against the labels, or another version if you give its `src` folder |
 | `intervals.js` | 95 % intervals by resampling papers, and the difference between two versions |
 
 ## Reading the figures

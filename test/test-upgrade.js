@@ -2,7 +2,7 @@
 /* Updating from 2.1.0 and 2.2.0: the new version starts on what a user has on
  * disk (their preferences and the abbreviations file 2.1.0 created, with
  * their own entries) and must carry all of it over unchanged. bootstrap.js
- * and abbreviation.js are the real files; Zotero is faked. */
+ * and the scripts it loads are the real files; Zotero is faked. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
 const fs = require('fs'), vm = require('vm');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
@@ -65,7 +65,13 @@ function start(files, prefs) {
       Notifier: { registerObserver: () => 'obs', unregisterObserver() {} }
     },
     Services: {
-      scriptloader: { loadSubScript(url) { vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox); } },
+      scriptloader: {
+        loadSubScriptWithOptions(url, { target, ignoreCache, allowUnsafeURL }) {
+          if (target !== vm.runInContext('globalThis', sandbox)) throw new Error('loaded into another scope');
+          if (!ignoreCache || !allowUnsafeURL) throw new Error('Trying to load untrusted URI.: ' + url);
+          vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox);
+        }
+      },
       prefs: { getBranch: () => ({ addObserver() {}, removeObserver() {} }) }
     }
   };

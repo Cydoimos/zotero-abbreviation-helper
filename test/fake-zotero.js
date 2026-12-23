@@ -5,9 +5,8 @@
  * worker, preferences and an in-memory disk, each of which can be told to
  * fail or to wait. The plugin that runs in it is the real one.
  */
-const fs = require('fs'), path = require('path'), vm = require('vm');
-const SRC = path.join(__dirname, '..', 'src');
-const CODE = fs.readFileSync(SRC + '/abbreviation.js', 'utf8');
+const fs = require('fs');
+const { SRC, loadPlugin } = require('./load-plugin.js');
 const DATA = name => JSON.parse(fs.readFileSync(SRC + '/data/' + name, 'utf8'));
 
 const FOLDER = '/zotero/abbreviation-helper/';
@@ -124,9 +123,7 @@ function makeZotero(options) {
     globalThis: {}, console, IOUtils, Zotero, setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async url => ({ ok: true, json: async () => DATA(url.split('/').pop()) })
   };
-  vm.createContext(sandbox);
-  vm.runInContext(CODE + '\n;this.helper = AbbreviationHelper;', sandbox);
-  const H = sandbox.helper;
+  const H = loadPlugin(sandbox);
   H._wordAtPoint = doc => doc.word;       // hit testing has a suite of its own
   return {
     H, sandbox, Zotero, disk, writes, alerts, launched, stop, items, readers, papers, changed, tabs, prefs,

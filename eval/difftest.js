@@ -1,12 +1,13 @@
 'use strict';
-// Compares the FULL detector output of two builds across the whole corpus.
+// Compares the FULL detector output of two versions across the whole corpus.
 // Used to prove a refactor is behaviour-preserving.
-const fs=require('fs'),vm=require('vm'),path=require('path');
+//   node eval/difftest.js <src folder A> <src folder B>
+const fs=require('fs'),path=require('path');
+const {loadPlugin}=require('../test/load-plugin.js');
 const ROOT=path.join(__dirname,'..');
 const dicts=require(path.join(ROOT,'src/data/abbreviations.json'));
 const gold=require('./gold-standard.json');
-function load(p){const c=fs.readFileSync(p,'utf8');const sb={globalThis:{},Zotero:{debug(){}},console};
- vm.createContext(sb);vm.runInContext(c+'\n;this.__H=AbbreviationHelper;',sb);const H=sb.__H;
+function load(src){const H=loadPlugin({Zotero:{debug(){}},console},src);
  H.dictionaries={staticDefs:dicts.staticDefs,commonKnownDefs:dicts.commonKnownDefs,pubmed:require(path.join(ROOT,'src/data/glossary.json'))};return H;}
 const A=load(process.argv[2]), B=load(process.argv[3]);
 let diffs=0, totalA=0, totalB=0;

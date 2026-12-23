@@ -4,7 +4,8 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
 /* End-to-end test of the user-editable dictionary: first-run creation, reading
  * user entries, override precedence over bundled defaults, effect on detection,
  * and hot reload. Uses an in-memory fake filesystem. */
-const fs = require('fs'), vm = require('vm'), path = require('path');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const ROOT = __dirname;
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 
@@ -26,9 +27,8 @@ function makeEnv(files) {
       File: { reveal() {} }, launchFile() {}
     }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, FS };
+  const H = loadPlugin(sb);
+  return { H, FS };
 }
 
 let pass = true;

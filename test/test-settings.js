@@ -8,6 +8,7 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
  * The pane markup is parsed rather than hand-built, so a control renamed in
  * settings.xhtml but not in settings.js shows up here as a failure. */
 const fs = require('fs'), vm = require('vm');
+const { loadPlugin, scriptsOf, sourceOf } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const XHTML = fs.readFileSync(SRC_DIR + '/settings.xhtml', 'utf8');
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
@@ -94,9 +95,8 @@ function makeHelper(files, prefs) {
     setInterval, clearInterval, setTimeout, clearTimeout,
     fetch: async (u) => ({ ok: u.endsWith('data/abbreviations.json'), json: async () => bundled })
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, Z, FS, P };
+  const H = loadPlugin(sb);
+  return { H, Z, FS, P };
 }
 
 let pass = true;
@@ -120,7 +120,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     bound.filter(p => p.indexOf(H.PREF_BRANCH) !== 0).join(',') || 'all on branch');
 
   const readByPlugin = new Set(
-    [...fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8')
+    [...sourceOf()
       .matchAll(/(?:_getPref|oneOf|oneOfNumbers)\('([^']+)'/g)].map(m => m[1]));
   const boundNames = bound.map(p => p.slice(H.PREF_BRANCH.length));
   check('every bound preference is one the plugin actually loads',
@@ -209,7 +209,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   // The Tools menu offers the same list; a size available in one place but
   // not the other would be a setting the user could not get back to.
-  const menuSizes = (fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8')
+  const menuSizes = (sourceOf()
     .match(/\{ id: (\d+), label: '(?:Very small|Small|Medium|Large|Very large)' \}/g) || [])
     .map(s => Number(s.match(/\d+/)[0]));
   check('the Tools menu offers the same sizes',
@@ -373,7 +373,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   check('the pane script is not named prefs.js',
     !fs.existsSync(SRC_DIR + '/settings.js') === false
-    && !/scripts:\s*\['prefs\.js'\]/.test(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8')));
+    && !/scripts:\s*\['prefs\.js'\]/.test(sourceOf()));
 
   const declared = new Map([...defaults.matchAll(/pref\("([^"]+)",\s*(.+)\);/g)]
     .map(m => [m[1], m[2].trim()]));
@@ -393,7 +393,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   const mismatched = Object.entries(codeDefaults)
     .filter(([k, v]) => declared.get(H.PREF_BRANCH + k) !== v)
     .map(([k, v]) => k + ' (' + declared.get(H.PREF_BRANCH + k) + ' vs ' + v + ')');
-  check('defaults agree with the values in abbreviation.js',
+  check('defaults agree with the values in preferences.js',
     mismatched.length === 0, mismatched.join(', ') || 'all agree');
 
   // ---------- 10b. no reference to a file that does not exist ----------
@@ -404,16 +404,17 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   const ROOT_DIR = require('path').join(__dirname, '..');
   const scanned = [
     ...fs.readdirSync(SRC_DIR).filter(f => /\.(js|xhtml|css)$/.test(f)).map(f => 'src/' + f),
+    ...scriptsOf().map(f => 'src/' + f),
     ...fs.readdirSync(__dirname).filter(f => /\.js$/.test(f)).map(f => 'test/' + f),
     'README.md', 'build.sh'
   ];
   const missing = [];
   for (const rel of scanned) {
     const text = fs.readFileSync(require('path').join(ROOT_DIR, rel), 'utf8');
-    for (const m of text.matchAll(/\b(test-[\w-]+\.js|settings\.(?:js|xhtml|css)|prefs\.js|abbreviation\.js|bootstrap\.js)\b/g)) {
+    for (const m of text.matchAll(/(?<![\w/.-])((?:text\/|plugin\/)?[\w-]+\.(?:js|xhtml|css))\b/g)) {
       const name = m[1];
-      const exists = fs.existsSync(require('path').join(__dirname, name))
-        || fs.existsSync(require('path').join(SRC_DIR, name));
+      const exists = ['test', 'src', 'src/text', 'src/plugin', 'eval', 'eval/benchmark', 'eval/glossary']
+        .some(folder => fs.existsSync(require('path').join(ROOT_DIR, folder, name)));
       if (!exists) missing.push(rel + ' -> ' + name);
     }
   }

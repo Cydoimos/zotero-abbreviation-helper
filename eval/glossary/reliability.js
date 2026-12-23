@@ -11,21 +11,20 @@
  * the share of right guesses by score and length, and what each part of the
  * score adds. Only dev papers: the limits in howSure() were set on them.
  */
-const fs = require('fs'), path = require('path'), vm = require('vm');
+const fs = require('fs'), path = require('path');
+const { SRC, loadPlugin } = require('../../test/load-plugin.js');
 const { loadPapers, grade } = require('../benchmark/scoring.js');
-const SRC = path.join(__dirname, '..', '..', 'src'), textDir = process.argv[2];
+const textDir = process.argv[2];
 if (!textDir) { console.log('usage: node eval/glossary/reliability.js <text-dir>'); process.exit(1); }
 
-const code = fs.readFileSync(SRC + '/abbreviation.js', 'utf8');
 const read = name => JSON.parse(fs.readFileSync(SRC + '/data/' + name, 'utf8'));
 const curated = read('abbreviations.json'), pubmed = read('glossary.json');
 const { papers } = loadPapers('dev', textDir);
 
 /** Every guess, with the two weights of the score as given. */
 function guesses(weights) {
-  const sb = { globalThis: {}, console, Zotero: { debug() {} } };
-  vm.createContext(sb);
-  vm.runInContext(code, sb);
+  const sb = { console, Zotero: { debug() {} } };
+  loadPlugin(sb);
   Object.assign(sb, weights);
   return papers.flatMap(({ text }) => {
     const defined = sb.detectAbbreviations(text, curated).filter(p => p.certainty === 'defined' && !p.several);

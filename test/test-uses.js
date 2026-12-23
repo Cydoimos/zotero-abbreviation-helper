@@ -3,7 +3,8 @@
  * the tooltip that lists them while a modifier key is held, in a faked
  * reader. The finder and the plugin are the real code. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 
 let pass = true;
@@ -35,9 +36,8 @@ function makeEnv(prefs) {
       PDFWorker: { async getFullText() { return { text: TEXT }; } }
     }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, sb, reader };
+  const H = loadPlugin(sb);
+  return { H, sb, reader };
 }
 
 /* Just enough DOM for a tooltip. */

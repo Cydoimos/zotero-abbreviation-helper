@@ -2,7 +2,7 @@
 /*
  * Scores the detector against the benchmark labels in labels/<set>/.
  *
- *   node eval/benchmark/score.js dev|test <text-dir> [abbreviation.js [abbreviations.json]] [--errors]
+ *   node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors]
  *
  * What it prints
  *   listed      the labelled short forms the detector lists, with any meaning
@@ -18,16 +18,16 @@
  * reader, so the detector sees exactly what it sees in the app. That text is
  * copyrighted and is not distributed; the labels and the paper lists are.
  *
- * To score an older version, give its two files. On the test set only totals
+ * To score an older version, give its src folder. On the test set only totals
  * are printed: its errors must not steer the detector, which is what the dev
  * set is for. --errors writes the dev errors to errors-dev.json.
  */
 const fs = require('fs'), path = require('path');
 const { loadDetector, loadPapers, scorePaper } = require('./scoring.js');
 
-const [set, textDir, ...files] = process.argv.slice(2).filter(a => !a.startsWith('--'));
+const [set, textDir, src] = process.argv.slice(2).filter(a => !a.startsWith('--'));
 if (!['dev', 'test'].includes(set) || !textDir) {
-  console.log('usage: node eval/benchmark/score.js dev|test <text-dir> [abbreviation.js [abbreviations.json]] [--errors]');
+  console.log('usage: node eval/benchmark/score.js dev|test <text-dir> [<src folder of another version>] [--errors]');
   process.exit(1);
 }
 if (!fs.existsSync(path.join(textDir, 'papers.json'))) {
@@ -35,7 +35,7 @@ if (!fs.existsSync(path.join(textDir, 'papers.json'))) {
   console.log('Zotero first; it writes the paper texts. See eval/benchmark/README.md.');
   process.exit(1);
 }
-const detect = loadDetector(...files);
+const detect = loadDetector(src);
 const { papers, missing } = loadPapers(set, textDir);
 if (!papers.length) { console.log('None of the ' + set + ' papers is in ' + textDir + '.'); process.exit(1); }
 

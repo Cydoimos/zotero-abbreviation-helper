@@ -21,7 +21,9 @@ SRC="src"
 # prefs.js is Zotero's default-preferences file and must sit in the archive
 # root under exactly that name; the Settings pane's own files are settings.*
 # precisely so they do not collide with it.
-FILES=(manifest.json install.rdf bootstrap.js abbreviation.js prefs.js
+# The plugin's own scripts are listed in bootstrap.js, which loads them.
+SCRIPTS=($(node -p "require('./test/load-plugin.js').scriptsOf('$SRC').join(' ')"))
+FILES=(manifest.json install.rdf bootstrap.js prefs.js "${SCRIPTS[@]}"
        settings.xhtml settings.js settings.css
        icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json
        data/NOTICE.txt LICENSE)
@@ -41,8 +43,7 @@ if (!z.strict_max_version || z.strict_max_version === '*') {
 }
 console.log('manifest OK  ' + z.id + '  ' + m.version + '  Zotero ' + z.strict_min_version + '-' + z.strict_max_version);
 "
-node --check "$SRC/abbreviation.js"
-node --check "$SRC/bootstrap.js"
+for f in bootstrap.js settings.js "${SCRIPTS[@]}"; do node --check "$SRC/$f"; done
 node -e "for (const f of ['abbreviations', 'glossary']) JSON.parse(require('fs').readFileSync('$SRC/data/' + f + '.json', 'utf8'))"
 python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('$SRC/install.rdf')"
 
@@ -57,11 +58,10 @@ done
 # archive is never left behind (and so this works on mounted filesystems
 # that disallow in-place zip replacement).
 TMP=$(mktemp -d)
-mkdir -p "$TMP/pkg/data"
 trap 'rm -rf "$TMP"' EXIT
 # Normalise timestamps so identical content always produces an identical
 # archive — otherwise the SHA-256 in update.json changes on every rebuild.
-for f in "${FILES[@]}"; do cp "$(source_of "$f")" "$TMP/pkg/$f"; done
+for f in "${FILES[@]}"; do mkdir -p "$TMP/pkg/$(dirname "$f")"; cp "$(source_of "$f")" "$TMP/pkg/$f"; done
 find "$TMP/pkg" -exec touch -t 202001010000.00 {} +
 ( cd "$TMP/pkg" && zip -X -9 -q "$TMP/out.xpi" "${FILES[@]}" )
 unzip -tq "$TMP/out.xpi" >/dev/null

@@ -7,7 +7,8 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
  *
  * The menu is built against a fake XUL document, so this covers the layout
  * without needing Zotero. */
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin, scriptsOf } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 
 /* ---- minimal XUL-ish DOM ------------------------------------------------ */
@@ -74,9 +75,8 @@ function makeEnv(files, prefs) {
       File: { reveal() {} }, launchFile() {}
     }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, FS, P };
+  const H = loadPlugin(sb);
+  return { H, FS, P };
 }
 
 /* ---- tree helpers ------------------------------------------------------- */
@@ -130,7 +130,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   // The same vocabulary has to hold in alerts and comments, not just menu
   // labels — a dialog that tells you to pick "Reload custom dictionary" is
   // naming a menu item that no longer exists.
-  for (const f of ['abbreviation.js', 'settings.js', 'settings.xhtml']) {
+  for (const f of [...scriptsOf(), 'settings.js', 'settings.xhtml']) {
     const src = require('fs').readFileSync(SRC_DIR + '/' + f, 'utf8');
     check(f + ' says nothing about a "custom dictionary"', !/custom dictionary/i.test(src));
     check(f + ' says nothing about a "config file"', !/config file/i.test(src));

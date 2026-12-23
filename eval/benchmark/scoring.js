@@ -3,25 +3,21 @@
  * What score.js and intervals.js share: the detector, the labelled papers, and
  * the rules for comparing what the detector lists with the labels.
  */
-const fs = require('fs'), vm = require('vm'), path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
+const fs = require('fs'), path = require('path');
+const { SRC, loadPlugin } = require('../../test/load-plugin.js');
 
 // ---- the detector ----------------------------------------------------------
 /**
- * A version of the detector with its dictionaries, as a function from a
- * paper's text to what it lists. glossary.json, which 2.3.0 added, is read
- * from the folder of the dictionary.
+ * The detector of the version in the folder `src`, with its dictionaries, as a
+ * function from a paper's text to what it lists. (glossary.json came with 2.3.0.)
  */
-function loadDetector(pluginFile, dictionaryFile) {
-  const sb = { globalThis: {}, Zotero: { debug() {} }, console };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(pluginFile || path.join(ROOT, 'src/abbreviation.js'), 'utf8') + '\n;this.__H = AbbreviationHelper;', sb);
-  const file = dictionaryFile || path.join(ROOT, 'src/data/abbreviations.json');
-  const { staticDefs, commonKnownDefs } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const glossary = path.join(path.dirname(file), 'glossary.json');
+function loadDetector(src = SRC) {
+  const H = loadPlugin({ Zotero: { debug() {} }, console }, src);
+  const { staticDefs, commonKnownDefs } = JSON.parse(fs.readFileSync(path.join(src, 'data/abbreviations.json'), 'utf8'));
+  const glossary = path.join(src, 'data/glossary.json');
   const pubmed = fs.existsSync(glossary) ? JSON.parse(fs.readFileSync(glossary, 'utf8')) : undefined;
-  sb.__H.dictionaries = { staticDefs, commonKnownDefs, pubmed };
-  return text => sb.__H._detectAbbreviations(text);
+  H.dictionaries = { staticDefs, commonKnownDefs, pubmed };
+  return text => H._detectAbbreviations(text);
 }
 
 // ---- labels and texts ------------------------------------------------------

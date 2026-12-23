@@ -5,7 +5,8 @@
  * definitions from other papers (supplements, forgetting, overlapping saves).
  * Zotero and the file system are faked; the detector is the real one. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const LIBRARY = '/zotero/abbreviation-helper/library-definitions.json';
 
@@ -33,9 +34,8 @@ function makeEnv(files) {
     fetch: async () => ({ ok: true, json: async () => bundled }),
     Zotero: { debug() {}, alert() {}, DataDirectory: { dir: '/zotero' }, Prefs: { get() {}, set() {} } }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
-  return { H: sb.__H, sb, FS, overlapped: () => overlapped };
+  const H = loadPlugin(sb);
+  return { H, sb, FS, overlapped: () => overlapped };
 }
 
 /* Just enough DOM for a tooltip. */

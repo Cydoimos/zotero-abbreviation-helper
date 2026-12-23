@@ -3,7 +3,8 @@
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
 /* Tests for the menu-facing features: authoritative user definitions, the
  * ignore list, configurable modifier keys, and config-driven databases. */
-const fs = require('fs'), vm = require('vm');
+const fs = require('fs');
+const { loadPlugin } = require('./load-plugin.js');
 const ROOT = __dirname;
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
@@ -27,12 +28,11 @@ function makeEnv(files, prefs) {
       File: { reveal() {} }, launchFile() {}
     }
   };
-  vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8') + '\n;this.__H=AbbreviationHelper;', sb);
+  const H = loadPlugin(sb);
   // Most of these tests are about database links, off for a new install
   // since 2.2.0: switched on as a user would, unless a saved setting says.
-  sb.__H.databaseLinksEnabled = true;
-  return { H: sb.__H, FS, P };
+  H.databaseLinksEnabled = true;
+  return { H, FS, P };
 }
 
 let pass = true;
