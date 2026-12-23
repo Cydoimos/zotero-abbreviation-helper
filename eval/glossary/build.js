@@ -57,7 +57,13 @@ for (const [, , term, uses] of table('pairs.csv')) {
 }
 const inSentence = term => /^\p{Lu}\p{Ll}{2,}(?:[ -][^\p{Lu}]*)?$/u.test(term)
   && opened.get(/^\p{L}+/u.exec(term)[0].toLowerCase()) > 0 ? term[0].toLowerCase() + term.slice(1) : term;
-const singular = term => term.replace(/ies$/, 'y').replace(/(?<=ss|x|ch|sh|us)es$/, '').replace(/(?<![sui])s$/, '');
+const SINGULARS = [[/species$/, 'species'], [/ies$/, 'y'], [/(ul|ruct|uc)oses$/, '$1ose'],
+  [/(analy|metasta|prosthe|cri|hypothe|[a-z]{4}o)ses$/i, '$1sis'], [/(ma)trices$/, '$1trix'], [/(ind|vort)ices$/, '$1ex'], [/(hel|var)ices$/, '$1ix'], [/\b(len|ga)ses$/, '$1s'], [/leaves$/, 'leaf'], [/wives$/, 'wife'],
+  [/(ouse|ause|iche)s$/, '$1'], [/(ss|x|ch|sh|us)es$/, '$1'], [/(?<![sui])s$/, '']];
+const singular = term => {
+  const [plural, one] = SINGULARS.find(([re]) => re.test(term)) || [/$/, ''];
+  return term.replace(plural, one);
+};
 const meanings = new Map(), total = new Map();
 for (const [sf, uses] of table('totals.csv')) total.set(keyOf(sf), (total.get(keyOf(sf)) || 0) + Number(uses));
 for (const [pair, sf, term, uses] of table('pairs.csv')) {

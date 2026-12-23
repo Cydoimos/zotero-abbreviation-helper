@@ -34,6 +34,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   "HMG-CoA reductase"), and only while pointing at them; in "JNK pathway" the
   links now search for JNK.
 
+- Your own definitions and the ignore list cover every spelling of an
+  abbreviation: "IL-6" also covers "IL6", and "TNF-α" also "TNFα".
+
 ### Fixed
 - Lab shorthand that means something else in medicine (TBE, PFA, CTP, TAE and
   nine others) is only explained that way in papers that speak of lab work.

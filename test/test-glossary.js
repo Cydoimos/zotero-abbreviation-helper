@@ -79,7 +79,8 @@ function makeEnv(files, available) {
     check('the longest known part counts, not its parts', n('by HPLC-MS analysis', 'HPLC-MS') === 1 && n('by HPLC-MS analysis', 'HPLC') === 0);
     check('part of a compound the paper defines does not', n('the AMPK-TKI drug', 'AMPK', ['AMPK-TKI']) === 0);
     check('the start of a longer name does not', n('the ALG-1 and ALG\u22122 genes, ALG_22, ALG 392', 'ALG') === 0);
-    check('codons do not', !uses('the AGC codon and the AAC codon').size);
+    check('codons do not', !uses('the AGC codon and the AAC codon').size && !uses('loops of AGC, AAC, ACC and ACT were').size);
+    check('but the same letters do in a paper without sequences', n('a test for ANA was done', 'ANA') === 1);
     check('initials in the author contributions do not', n('Text.\nAuthor contributions\nPL: writing. PL and ALG: funding.', 'ALG') === 0);
     check('letters of figure panels are not in a sentence', uses('AB\nTKI\n0\n5').get('TKI').inSentence === false
       && uses('cells with TKI were').get('TKI').inSentence === true);
@@ -113,6 +114,14 @@ function makeEnv(files, available) {
     check('unless they mean something else in it', /^matrix metalloproteinase/.test((of(parts, 'MMP-9') || {}).term), JSON.stringify(of(parts, 'MMP-9')));
     check('your own definition goes first', of(twice, 'AMPK', { userDefs: { AMPK: 'mine' } }).term === 'mine');
     check('an ignored one stays away', !of(twice, 'AMPK', { ignore: ['AMPK'] }));
+    const tnf = 'We added TNF-\u03b1 to cells, and TNF\u03b1 was then measured.';
+    check('both hold for every spelling the paper uses', ['TNF-\u03b1', 'TNF\u03b1'].every(sf =>
+      of(tnf, sf, { userDefs: { 'TNF-alpha': 'mine' } }).certainty === 'user') && !detect(tnf, { ignore: ['TNF\u03b1'] }).length);
+    const guess = 'We looked at a prokaryotic genome (mtDNA) here. The mtDNA was cut, and mtDNA was read.';
+    check('only a guess from the words before a bracket gives way', of(guess, 'mtDNA').certainty === 'usual'
+      && detect(guess).filter(p => p.abbr === 'mtDNA').length === 1, JSON.stringify(detect(guess)));
+    check('capitals for stress are no abbreviation', !of('This holds for ALL patients, and for all samples. Again ALL cells died.', 'ALL')
+      && of('The ALL cells died. All ALL lines and ALL patients were studied in all trials.', 'ALL').certainty === 'usual');
     check('your other papers go first', of(twice + ' This membrane protein is a known kinase.', 'AMPK',
       { library: { AMPK: [{ term: 'a membrane protein kinase', papers: 2 }] } }).certainty === 'library');
     check('the curated glossary goes first', of('We ran a PCR on it, and the PCR was good.', 'PCR').certainty === 'common');

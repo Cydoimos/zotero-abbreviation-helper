@@ -162,8 +162,8 @@ function plainSigns(s) {
         .replace(/\u00b5/g, '\u03bc').replace(/\u00df/g, '\u03b2').replace(/\u2206/g, '\u0394');
 }
 
-/** "EV" and "EVs" are one short form. */
-function sameShortForm(a, b) { return (singularShortForm(a) || a) === (singularShortForm(b) || b); }
+/** "EV" and "EVs" are one short form, and so are "IL-6" and "IL6" (see glossaryKey). */
+function sameShortForm(a, b) { return glossaryKey(singularShortForm(a) || a) === glossaryKey(singularShortForm(b) || b); }
 function pluralShortForms(abbr) {
     if (!abbr || singularShortForm(abbr) || abbr.endsWith('s')) return [];
     // All in capitals ("LNPS", in a heading) only from three letters on: SDS
@@ -627,12 +627,13 @@ function cleanText(text) {
             gapHasBreak = gapHasBreak || line.includes('\f');
             continue;
         }
-        if (!gapHasBreak && !line.includes('\f')) out.push(...gap);
+        // Three blank lines say as much as thousands, and are read faster.
+        if (!gapHasBreak && !line.includes('\f')) out.push(...gap.slice(0, 3));
         gap = [];
         gapHasBreak = false;
         out.push(line);
     }
-    return out.concat(gap).join('\n').replace(/\f/g, ' ');
+    return out.join('\n').replace(/\f/g, ' ');
 }
 
 /**
@@ -1294,17 +1295,25 @@ function detectAbbreviations(text, dicts) {
     if (dicts.pubmed) {
         const { fields, terms } = dicts.pubmed;
         const fieldsHere = fieldsOfPaper(accepted.values(), dicts.pubmed);
-        const takenKeys = new Set([...taken].map(sf => glossaryKey(singularShortForm(sf) || sf)));
+        const keyOf = sf => glossaryKey(singularShortForm(sf) || sf);
+        const takenKeys = new Set([...taken].map(keyOf));
+        // A probable meaning, only the words before a bracket, gives way to one
+        // that is nearly certain (mtDNA is not a "prokaryotic genome").
+        const probable = new Map(pairs.filter(p => p.certainty === 'probable').map(p => [keyOf(p.abbr), p]));
         // Where the paper defines the parts of a compound itself (EGFR and TKI
         // of EGFR-TKI), its own words explain it.
         const own = new Map([...accepted.values()].map(p => [singularShortForm(p.abbr) || p.abbr, flatten(p.term).replace(/s$/, '')]));
         const definedInParts = (sf, term) => sf.split(/[-/]/).filter(part => /\p{Lu}/u.test(part))
             .every(part => own.has(part) && flatten(term).includes(own.get(part)));
+        // "ALL patients" is about all of them, not about leukemia.
+        const ordinary = new Set(body.match(/(?<![\p{L}\p{N}./@_-])\p{Ll}{2,}(?![\p{L}\p{N}/@_-]|\.\p{L})/gu));
         for (const [key, use] of glossaryUses(body, terms, sf => attempted.has(sf))) {
-            if (!use.inSentence || takenKeys.has(key)) continue;
+            const guess = probable.get(key);
+            if (!use.inSentence || (takenKeys.has(key) && !guess)) continue;
             const { term, certainty } = chooseMeaning(readGlossaryEntry(terms[key]), fieldsHere, fields, writtenOut);
-            if (certainty < howSure(key, use)) continue;
-            if ([...use.spellings].some(selfDefinedHere) && !writtenOut(term)) continue;
+            if (certainty < (guess ? NEARLY_CERTAIN : howSure(key, use, ordinary.has(key.toLowerCase())))) continue;
+            if (!guess && [...use.spellings].some(selfDefinedHere) && !writtenOut(term)) continue;
+            if (guess) pairs.splice(pairs.indexOf(guess), 1);
             for (const abbr of use.spellings) {
                 if (definedInParts(abbr, term)) continue;
                 pairs.push({ abbr, term: term + ' (' + NOTES.usual + ')', source: 'pubmed', certainty: 'usual' });
@@ -1313,14 +1322,15 @@ function detectAbbreviations(text, dicts) {
     }
 
     // 6. The user's own definitions win, for short forms the paper uses. A
-    //    definition of "EV" also covers a paper that writes "EVs".
+    //    definition of "EV" also covers a paper that writes "EVs", and one of
+    //    "IL-6" a paper that writes "IL6".
     for (const [abbr, term] of Object.entries(dicts.userDefs || {})) {
-        if (!abbr || !term || !forms(abbr).some(countOf)) continue;
-        const existing = pairs.find(p => sameShortForm(p.abbr, abbr));
-        if (existing) Object.assign(existing, { term, source: 'user', certainty: 'user' });
-        else pairs.push({ abbr, term, source: 'user', certainty: 'user' });
+        if (!abbr || !term) continue;
+        for (const p of pairs) if (sameShortForm(p.abbr, abbr)) Object.assign(p, { term, source: 'user', certainty: 'user' });
+        const listed = forms(abbr).some(form => pairs.some(p => p.abbr === form));
+        if (!listed && forms(abbr).some(countOf)) pairs.push({ abbr, term, source: 'user', certainty: 'user' });
     }
-    // Ignoring a short form ignores its singular and plural too.
+    // Ignoring a short form ignores its singular, plural and other spellings too.
     const ignored = dicts.ignore || [];
     return ignored.length ? pairs.filter(p => !ignored.some(i => sameShortForm(i, p.abbr))) : pairs;
 }
@@ -1360,13 +1370,16 @@ var BACK_MATTER = new RegExp('(?:^|\\n)[ \\t]*(?:[\\d.]+[ \\t]+)?(?:Authors?[\'\
  * (not only among the letters of figures and headings), alone (not only inside
  * compounds) }. Inside a compound, each known part counts, as the PBS of
  * "PBS-treated". Not counted are the start of a longer name or code (ALG-1,
- * GCF_0096, CRC 392), codons (AGU), and authors' initials in the back matter.
+ * GCF_0096, CRC 392), authors' initials in the back matter, and codons (AGU)
+ * where the paper gives sequences: elsewhere, ANA is an antibody.
  */
 function glossaryUses(text, terms, isDefinedHere) {
     const prose = text.replace(BACK_MATTER, '\n');
     const uses = new Map();
+    const letters = new Set(text.match(/\b[ACGTUN]{3,}\b/g));
+    const hasSequences = letters.size > 3 || /\bcodons?\b|\b[ACGTUN]{8,}\b/.test(text);
     const count = (sf, inSentence, alone) => {
-        if ((sf.match(/\p{Lu}/gu) || []).length < 2 || /^[ACGTUN]{3,}$/.test(sf) || !looksLikeShortForm(sf)) return false;
+        if ((sf.match(/\p{Lu}/gu) || []).length < 2 || !looksLikeShortForm(sf) || (hasSequences && /^[ACGTUN]{3,}$/.test(sf))) return false;
         const single = singularShortForm(sf) || sf, key = glossaryKey(single);
         if (!terms[key]) return false;
         const use = uses.get(key) || { spellings: new Set(), n: 0, inSentence: false, alone: false };
@@ -1415,13 +1428,17 @@ function fieldsOfPaper(definitions, { fields, terms }) {
 // the benchmark's dev papers and predicting them.
 var FIELD_WEIGHT = 3, WRITTEN_OUT_WEIGHT = 20;
 
+var NEARLY_CERTAIN = 0.95;
+
 /**
  * How certain a meaning must be to be shown. At these limits about 19 in 20
- * are right. Two letters are more often a product or a code, and what a paper
- * uses only once is less surely an abbreviation; inside a compound, never.
+ * are right. Two letters are more often a product or a code. What is used once
+ * has to be nearly certain and stand by itself. A word that the paper also
+ * writes in lowercase may only be stressed, unless it is there three times.
  */
-function howSure(key, { n, alone }) {
-    if (n < 2) return alone && key.length > 2 ? 0.95 : Infinity;
+function howSure(key, { n, alone }, isOrdinaryWord) {
+    if (n < (isOrdinaryWord ? 3 : 1)) return Infinity;
+    if (n < 2) return alone && key.length > 2 ? NEARLY_CERTAIN : Infinity;
     return key.length > 2 ? 0.8 : 0.9;
 }
 
@@ -3913,7 +3930,8 @@ var AbbreviationHelper = {
         p.px = p.x; p.py = p.y;
         if (p.slow >= this.hoverDelay) {
             this._intent = null;
-            this._hoverAt(p.doc, p.x, p.y, p.target);
+            // The tab may have been closed meanwhile.
+            try { if (p.doc.defaultView) this._hoverAt(p.doc, p.x, p.y, p.target); } catch (e) {}
             return;
         }
         p.timer = setTimeout(() => this._checkHoverIntent(), ms);

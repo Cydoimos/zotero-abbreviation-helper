@@ -85,9 +85,9 @@ rate) and NAc (nucleus accumbens; the end of O-GlcNAc). Wrong too, but already i
 medium) and US (ultrasound; United States).
 
 A first reading was done before the last changes to the glossary (a plural counted
-with its singular, abbreviations used once, compounds the paper defines in parts).
-Those came from the dev papers and the test pages, not from this list; the errors
-found here were left as they are.
+with its singular, abbreviations used once, compounds the paper defines in parts,
+letter sequences, words in capitals only for stress). Those came from the dev papers
+and the test pages, not from this list; the errors found here were left as they are.
 
-In all, the PubMed glossary gives 255 meanings in the test papers, of which 8 are
-wrong (these seven, and one of the 58 that are labelled).
+In all, the PubMed glossary gives 259 meanings in the test papers, of which 8 are
+wrong (these seven, and one of the 61 that are labelled).

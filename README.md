@@ -53,7 +53,7 @@ meaning is:
 | Line in the tooltip                                           | Where the meaning comes from                                                                                                                        |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Defined in this paper                                         | The paper defines it, and the abbreviation's letters match the words                                                                                |
-| Probable meaning: the words before the bracketed abbreviation | The paper introduces the abbreviation in brackets, but the letters don't match the words before it ("a cytoprotective transcription factor (ATF4)") |
+| Probable meaning: the words before the bracketed abbreviation | The paper introduces the abbreviation in brackets, but the letters don't match the words before it ("a rich medium (YPDA)") |
 | From X other papers in your library                           | The paper doesn't define it; your other papers do                                                                                                   |
 | Common term; not explicitly defined in this paper             | The paper doesn't define it; the plugin's own short list of common abbreviations does                                                               |
 | Usual meaning in PubMed; not defined in this paper            | The paper doesn't define it; most papers in PubMed that use it, in fields like this paper's, mean this                                              |
@@ -100,7 +100,8 @@ editable in place with no JSON to hand-edit. Changes apply immediately.
 
 Definitions you add there are authoritative: they are shown even when a paper defines
 the short form differently. A definition or ignore entry covers the singular and the
-plural ("EV" also covers "EVs").
+plural ("EV" also covers "EVs"), and spellings with and without a hyphen before a number
+or a Greek letter ("IL-6" also covers "IL6").
 
 To correct a wrong meaning, right-click the abbreviation in the reader and choose
 **Edit “…”… (Abbreviation Helper)**. What you enter becomes one of your own
@@ -228,7 +229,8 @@ marked as such in the tooltip:
    them, how often each is used, and in which fields. Many have several: RT is mostly
    radiotherapy, but in chemistry room temperature. The abbreviations a paper does define
    show which fields it belongs to, and a meaning is shown only if that leaves little
-   doubt. For an abbreviation used only once, it has to leave almost none.
+   doubt. For an abbreviation used only once, it has to leave almost none; a meaning that
+   certain also replaces the words before a bracket from step 1.
 
 A definition the paper gives always wins. A meaning from your library, a field-dependent
 glossary entry or the PubMed glossary never appears where the paper defines the
@@ -267,9 +269,9 @@ Measured with the benchmark in `eval/benchmark/`, which has its own labelling ru
 
 | | dev (36 papers) | test (39 papers) |
 |---|---|---|
-| Defined abbreviations found | 91.9 % | 91.1 % (87.2–94.6) |
-| Meaning correct, when found | 95.6 % | 95.9 % (93.8–97.6) |
-| Undefined ones found through the glossaries | 95.1 % | 76.5 % (66.9–84.5) |
+| Defined abbreviations found | 91.9 % | 91.0 % (87.0–94.5) |
+| Meaning correct, when found | 95.9 % | 95.7 % (93.7–97.5) |
+| Undefined ones found through the glossaries | 95.1 % | 77.1 % (68.2–84.5) |
 | Outputs that are right (precision) | 99.1 % | 94.2 % (91.4–96.5) |
 
 The ranges are 95 % intervals from resampling papers. On the test set, version 2.2.0
@@ -277,8 +279,8 @@ scored 88.6 %, 96.3 %, 53.5 % and 94.1 %. The dev figures flatter this version: 
 curated glossary was extended from dev misses, and the dev labels were checked against
 this detector's output.
 
-The PubMed glossary gives 255 meanings in the test papers, many of them for gene names
-and for abbreviations used once, which the table leaves out. Read one by one, 247 of them
+The PubMed glossary gives 259 meanings in the test papers, many of them for gene names
+and for abbreviations used once, which the table leaves out. Read one by one, 251 of them
 (97 %) are right.
 
 These figures leave out definitions from other papers, which need a library.
@@ -288,7 +290,7 @@ Known limitations: long forms that do not contain the short form's letters in or
 Molekulare Biologie (ZMBH)"), and undefined abbreviations with several meanings, none of
 them clearly the likeliest. The PubMed glossary knows the life sciences and medicine best,
 and physics or computer science much less. Definitions
-that only describe ("a cytoprotective transcription factor (ATF4)") are offered as
+that only describe ("a rich medium (YPDA)") are offered as
 probable meanings only. The ignore list deals with wrong ones case by case.
 
 ## Privacy

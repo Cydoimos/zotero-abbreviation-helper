@@ -1,5 +1,5 @@
 'use strict';
-/* Updating from 2.1.0: the new version starts on what a 2.1.0 user has on
+/* Updating from 2.1.0 and 2.2.0: the new version starts on what a user has on
  * disk (their preferences and the abbreviations file 2.1.0 created, with
  * their own entries) and must carry all of it over unchanged. bootstrap.js
  * and abbreviation.js are the real files; Zotero is faked. */
@@ -137,6 +137,23 @@ function start(files, prefs) {
     await unsure.sandbox.AbbreviationHelper._dictionariesReady;
     check('when the check fails, it is not marked as done', !unsure.P.has(BRANCH + 'lastVersion'));
     unsure.sandbox.shutdown();
+  }
+
+  // ---------- from 2.2.0 ----------
+  {
+    const prefs = { hoverEnabled: true, tooltipModifier: 'alt', databaseLinksEnabled: true, databaseLinksModifier: 'shift',
+      databaseLinksOnAbbreviations: false, tooltipFontSize: '14', tooltipTheme: 'light', disabledDatabases: 'ATCC', enabledDatabases: 'Ensembl',
+      useLibraryDefinitions: true, showMeaningSource: false, usesEnabled: true, usesModifier: 'ctrl', usesCount: '5', lastVersion: '2.2.0' };
+    const library = JSON.stringify({ items: { '1/ABCD1234': { TD: 'tunable device' } } });
+    const u = start({ [USER]: FILE_FROM_2_1_0, [LIBRARY]: library }, prefs);
+    await u.sandbox.startup({ id: 'abbreviation-helper@cydoimos.github.io', version: 'new', rootURI: 'r://' });
+    const U = u.sandbox.AbbreviationHelper;
+    await U._dictionariesReady; await U._libraryReady;
+    check('updating from 2.2.0 changes no setting', Object.entries(prefs).every(([k, v]) => k === 'lastVersion' || !(k in U) || String(U[k]) === String(v))
+      && Object.entries(prefs).every(([k, v]) => k === 'lastVersion' || u.P.get(BRANCH + k) === v));
+    check('and neither of its files', u.FS[USER] === FILE_FROM_2_1_0 && u.FS[LIBRARY] === library);
+    check('the new pause before a tooltip is off', U.hoverDelay === 0);
+    u.sandbox.shutdown();
   }
 
   // ---------- values no version writes ----------
