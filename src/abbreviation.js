@@ -1313,6 +1313,13 @@ function sameMeaning(a, b) { return flatten(a).replace(/s$/, '') === flatten(b).
 /** Lowercase letters and digits only, for comparing spellings. */
 function flatten(s) { return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
 
+/** Store a value as the newest entry of a Map, dropping the oldest past `limit`. */
+function keepRecent(map, key, value, limit) {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > limit) map.delete(map.keys().next().value);
+}
+
 function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /* ============================================================================
@@ -1333,25 +1340,27 @@ function isEnzyme(word) {
     return /\p{Ll}ases?$/u.test(word) && !/phase$/.test(singular) && !NOT_ENZYMES.has(singular);
 }
 
-// Names with an ordinary word in them that belongs to the name: a protein
-// named by a letter (E-cadherin, β-catenin, γ-secretase; not α-chain or
-// G-protein), and a chemical with a numbered position (glucose-6-phosphate).
-var LETTER_PROTEIN = /^(?:\p{Lu}|[\u03b1-\u03c9])-(\p{Ll}*(?:[^a]in|ase))$/u;
+// Names with an ordinary word in them that belongs to the name. A protein in
+// -in or an enzyme in -ase, with a letter before it or a number after it
+// (E-cadherin, β-catenin, caspase-3; not α-chain, G-protein or phase-3), and a
+// chemical with a numbered position (glucose-6-phosphate).
+var PROTEIN_NAME = /^(?:(\p{Lu}|[\u03b1-\u03c9])-)?(\p{L}\p{Ll}+(?:[^a]in|ase))(?:-(\d{1,2}\p{L}?))?$/u;
 var NUMBERED_CHEMICAL = /^\p{L}+(?:-\d+-\p{Ll}{3,})*-\d+-\p{Ll}*(?:ate|yl|ol|ide|ine)$/u;
 function isWordyName(word) {
-    const protein = LETTER_PROTEIN.exec(word);
-    if (protein) return protein[1] !== 'protein' && (!/ase$/.test(protein[1]) || isEnzyme(protein[1]));
+    const [, letter, stem, number] = PROTEIN_NAME.exec(word) || [];
+    if (letter || number) return isEnzyme(stem) || (/in$/.test(stem) && !/^protein$/i.test(stem));
     return NUMBERED_CHEMICAL.test(word);
 }
 
 // Never a symbol, although some look like one. Title case is among them: Akt
 // and Wnt are written just like Wang and Biol.
 var NOT_SYMBOLS = [
-    /^(?:Mc)?\p{Lu}?[a-z\u00df-\u024f]{2,}(?:-\p{Lu}?[a-z\u00df-\u024f]{2,})*$/u,     // Methods, Gyrd-Hansen, McGuire
+    /^(?:Mc)?(?:\p{Lu}|[a-z])[a-z\u00df-\u024f]+(?:-\p{Lu}?[a-z\u00df-\u024f]{2,})*$/u,     // Methods, El-Amin, McGuire
     /^\p{L}-[a-z]+$/u,                     // T-cell, X-ray
     /^\d[^\p{Lu}]*$/u,                     // 96-well, 100nm
     /^\d+\p{Lu}[a-z]{2,}/u,                // 1Department, an affiliation
-    /^v[\d.]+$/i                           // v2.3
+    /^[vV]\d+\.|^v\d+$/,                   // v2.3, a version
+    /^(?:USA|DOI|URL|PDF|HTML|HTTPS?)$/
 ];
 // Codes, which may have more digits than the detector allows a short form: a
 // cell line (H1299, RAW264.7), an accession (Q15118), a compound (GDC-0941).
@@ -1363,7 +1372,8 @@ var CODE = /^\p{Lu}+(?:[\p{Lu}\d]*\d(?:\.\d+)?|-\d+)$/u;
  */
 function looksLikeSymbol(word) {
     const length = (word.match(/[\p{L}\p{N}]/gu) || []).length;
-    if (length < 3 || /[^\p{L}\p{M}\p{N}.-]|\.(?!\d)/u.test(word)) return false;
+    // A full stop only between digits (RAW264.7, Kv1.5; not "ref.15").
+    if (length < 3 || /[^\p{L}\p{M}\p{N}.-]|(?<!\d)\.|\.(?!\d)/u.test(word)) return false;
     if (isWordyName(word)) return true;
     if (NOT_SYMBOLS.some(re => re.test(word)) || UNITS.has(word.replace(/^[\d.]+-?/, ''))) return false;
     return looksLikeShortForm(word) || (word.length <= 20 && CODE.test(word));
@@ -1371,21 +1381,32 @@ function looksLikeSymbol(word) {
 
 /**
  * The symbol to search for in a word: EGFR in "anti-EGFR", "EGFR-mutant" and
- * "EGFRs". Ordinary words at either end are left out for as long as a symbol
- * remains, so E-cadherin, Caspase-3 and TNF-alpha stay whole. '' when there is
- * no symbol in the word.
+ * "EGFRs", or '' when there is none. Ordinary words at either end are left
+ * out, as many as can be while a symbol remains: TNF-alpha and cyclin-D1 stay
+ * whole. A wordy name inside is taken as it is (E-cadherin in
+ * "anti-E-cadherin-treated").
  */
 function symbolIn(word) {
-    const pieces = plainSigns(word).split('-').filter(Boolean);
+    if (word.length > 80) return '';
+    const pieces = plainSigns(word).replace(/^(?:anti|non)-/i, '').split('-').filter(Boolean);
     const isGreek = piece => Object.values(GREEK_NAMES).includes(piece.toLowerCase());
+    // "phospho-ERK", "si-EGFR", "p-ERK"; but c-Myc and v-Src are names.
+    const isPrefix = piece => /^(?:\p{Ll}{2,}|p)$/u.test(piece) && !isGreek(piece);
     const isEnding = piece => /^(?:\p{Ll}{3,}|\p{Lu}\p{Ll}{3,})$/u.test(piece) && !isGreek(piece);
-    const isPrefix = piece => /^(?:\p{Ll}{3,}|Anti|Non)$/u.test(piece) && !isGreek(piece);
-    const isSymbol = list => looksLikeSymbol(list.join('-'));
-    const isWhole = () => pieces.length < 2 || isWordyName(pieces.join('-'));
-    while (!isWhole() && isEnding(pieces[pieces.length - 1]) && isSymbol(pieces.slice(0, -1))) pieces.pop();
-    while (!isWhole() && isPrefix(pieces[0]) && isSymbol(pieces.slice(1))) pieces.shift();
-    const symbol = pieces.join('-');
-    return looksLikeSymbol(symbol) ? symbol.replace(/([\p{Lu}\d])s$/u, '$1') : '';
+
+    let symbol = '', dropped = -1;
+    for (let from = 0; from < pieces.length && (from === 0 || isPrefix(pieces[from - 1])); from++) {
+        for (let to = pieces.length; to > from && (to === pieces.length || isEnding(pieces[to])); to--) {
+            const core = pieces.slice(from, to).join('-').replace(/(\p{Lu}|\d|ase)s$/u, '$1');
+            if (isWordyName(core)) return core;
+            const shorter = pieces.length - (to - from);
+            if (shorter > dropped && looksLikeSymbol(core)) {
+                symbol = core;
+                dropped = shorter;
+            }
+        }
+    }
+    return symbol;
 }
 
 /**
@@ -1428,13 +1449,27 @@ function moleculeNameAt(text, at) {
     return found ? found.name : '';
 }
 
-/** How often each word written in one case is used in a text: "cells", "CELLS". */
-function countWords(text) {
-    const counts = new Map();
-    for (const [word] of String(text).matchAll(/(?<![\p{L}\p{N}])(?:\p{Ll}+|\p{Lu}+)(?![\p{L}\p{N}])/gu)) {
-        counts.set(word, (counts.get(word) || 0) + 1);
+/**
+ * The ordinary words of a text that are written like a symbol: in capitals, as
+ * in a heading ("ARTICLE", "MATERIALS AND METHODS"), or with a number after
+ * them ("exon4", "type-2", "cells43" with a citation). The text also writes
+ * such a word by itself in lowercase, and never in capitals within a sentence,
+ * as it does with a gene spelled like a word (CLOCK, KIT).
+ */
+function ordinaryWords(text) {
+    const lowercase = new Set();
+    for (const [word] of text.matchAll(/(?<![\p{L}\p{N}./@_])\p{Ll}{3,}(?![\p{L}\p{N}/@_]|\.\p{L})/gu)) lowercase.add(word);
+
+    const ordinary = new Set(), symbols = new Set();
+    for (const match of text.matchAll(/(?<![\p{L}\p{N}])(?:\p{Lu}{3,}|(\p{Ll}{3,})[.-]?\d(?:[\d.-]*\d)?)(?![\p{L}\p{N}])/gu)) {
+        const [word, stem] = match, end = match.index + word.length;
+        if (!lowercase.has(stem || word.toLowerCase()) || isWordyName(word)) continue;
+        // In a sentence: a lowercase word stands right before or after it.
+        const before = text.slice(Math.max(0, match.index - 30), match.index), after = text.slice(end, end + 30);
+        const inSentence = /(?<![\p{L}\p{N}])\p{Ll}{2,}[ ,(-]+$/u.test(before) || /^[ ,)-]+\p{Ll}{2,}(?![\p{L}\p{N}])/u.test(after);
+        (inSentence && !stem ? symbols : ordinary).add(word);
     }
-    return counts;
+    return new Set([...ordinary].filter(word => !symbols.has(word)));
 }
 
 /* ============================================================================
@@ -1602,8 +1637,6 @@ var AbbreviationHelper = {
     // the text around it, { text, at } (see _wordAtPoint).
     _wordBox: null,
     _wordPlace: null,
-    // { itemID, counts }: how often the paper uses each word (see _wordCounts).
-    _countedWords: null,
     hoverHideTimer: null,
     hoverPinnedDoc: null,
     // Whether the open tooltip has choices (database links, uses). Such a
@@ -1621,6 +1654,9 @@ var AbbreviationHelper = {
     // large, so only a few are kept.
     textCache: new Map(),
     TEXT_CACHE_LIMIT: 5,
+    // Per attachment, the ordinary words of its text that are written like a
+    // symbol (see ordinaryWords). Few and small, so they outlive the text.
+    ordinaryCache: new Map(),
     // Set when the plugin shuts down. Work that was already under way (a scan
     // waiting for Zotero's PDF worker, say) checks it before touching the
     // reader, so a disabled or updated plugin leaves nothing behind.
@@ -2188,7 +2224,7 @@ var AbbreviationHelper = {
                 'ignore:     ["NEB"]                - never show these.',
                 'databases:  [{"group":"Gene/protein databases","label":"UniProt",',
                 '             "url":"https://www.uniprot.org/uniprotkb?query={q}","enabled":true}]',
-                '            {q} = token without hyphens, {raw} = token as written.',
+                '            {q} = symbol without hyphens (IL6), {raw} = with them (IL-6).',
                 '            A non-empty list here REPLACES the built-in databases.'
             ].join(' '),
             userDefs: {},
@@ -2334,18 +2370,9 @@ var AbbreviationHelper = {
         return this._autoScanActiveReader().catch(e => this.log('Auto-scan failed: ' + e));
     },
 
-    /** Store a scan result, evicting the oldest entry past CACHE_LIMIT. */
+    /** Store a scan result. */
     _cacheResult(itemID, pairs) {
-        try {
-            if (this.cache.has(itemID)) this.cache.delete(itemID);
-            this.cache.set(itemID, pairs);
-            while (this.cache.size > this.CACHE_LIMIT) {
-                const oldest = this.cache.keys().next().value;
-                this.cache.delete(oldest);
-            }
-        } catch (e) {
-            this.log('Could not cache scan result: ' + e);
-        }
+        keepRecent(this.cache, itemID, pairs, this.CACHE_LIMIT);
     },
 
     /**
@@ -2941,18 +2968,12 @@ var AbbreviationHelper = {
 
     /** Full text of an attachment, kept for the few most recently used items. */
     async _textForItem(item) {
-        const cached = this.textCache.get(item.id);
-        if (typeof cached === 'string') {
-            // Refresh its place so the least recently used text is evicted first.
-            this.textCache.delete(item.id);
-            this.textCache.set(item.id, cached);
-            return cached;
+        let text = this.textCache.get(item.id);
+        if (typeof text !== 'string') {
+            text = await this._extractTextForItem(item);
+            keepRecent(this.ordinaryCache, item.id, ordinaryWords(text), this.CACHE_LIMIT);
         }
-        const text = await this._extractTextForItem(item);
-        this.textCache.set(item.id, text);
-        while (this.textCache.size > this.TEXT_CACHE_LIMIT) {
-            this.textCache.delete(this.textCache.keys().next().value);
-        }
+        keepRecent(this.textCache, item.id, text, this.TEXT_CACHE_LIMIT);
         return text;
     },
 
@@ -4047,9 +4068,10 @@ var AbbreviationHelper = {
         const symbol = name || this._searchableSymbol(word);
         if (!symbol) return null;
 
-        // {raw} is the name as written, {q} the way gene databases index it:
-        // Greek letters by their initial, no hyphens (TGF-β1, TGFB1). A name
-        // with a word in it keeps both readable (β-catenin, beta-catenin).
+        // {q} is the name the way gene databases list it, Greek letters by
+        // their initial and no hyphens (TGFB1 for TGF-β1), and {raw} keeps the
+        // hyphens. In a name with a word in it, both stay readable
+        // (beta-catenin, HMG-CoA reductase).
         const wordy = /\p{Ll}{3}/u.test(symbol);
         const latin = symbol.replace(/[\u0370-\u03ff]/gu, letter => {
             const spelled = GREEK_NAMES[letter.toLowerCase()] || letter;
@@ -4080,36 +4102,21 @@ var AbbreviationHelper = {
      */
     _searchableSymbol(word) {
         const trimmed = this._trimToken(word), symbol = symbolIn(trimmed);
-        if (trimmed.length > 2 && this._entryFor(trimmed)) return symbol || trimmed;
-        return this._isOrdinaryWord(symbol) ? '' : symbol;
+        const hasMeaning = !!this._entryFor(trimmed);
+        if (!symbol) return hasMeaning && /^\p{Lu}\p{Ll}{2,}$/u.test(trimmed) ? trimmed : '';
+        return hasMeaning || !this._isOrdinaryWord(symbol) ? symbol : '';
     },
 
     /**
-     * Is a symbol just an ordinary word of the paper on screen: one in capitals,
-     * as in a heading ("ARTICLE", "MATERIALS AND METHODS"), or one with a number
-     * after it ("exon4", "cells43" with a citation)? It is when the paper also
-     * writes the word by itself in lowercase. A short symbol can be spelled like
-     * a word (CAR, ACT), so there the lowercase has to be about as common.
+     * Is a symbol just an ordinary word of the paper on screen (see
+     * ordinaryWords)? Where the text is not known, as in an EPUB, only the
+     * words that are ordinary in any text count: THE, AND, FIGURE.
      */
     _isOrdinaryWord(symbol) {
-        const inCapitals = /^\p{Lu}+$/u.test(symbol);
-        const word = inCapitals ? symbol : (/^(\p{Ll}{3,})[\d.-]+$/u.exec(symbol) || [])[1];
-        if (!word) return false;
-        const counts = this._wordCounts();
-        const lowercase = counts.get(word.toLowerCase()) || 0;
-        const isShort = inCapitals && word.length <= 5;
-        return lowercase >= (isShort ? Math.max(2, (counts.get(word) || 0) / 2) : 1);
-    },
-
-    /** The word counts of the paper on screen; empty until its text is read. */
-    _wordCounts() {
-        const itemID = this.activeHoverItemID;
-        const text = this.textCache.get(itemID);
-        if (typeof text !== 'string') return new Map();
-        if (!this._countedWords || this._countedWords.itemID !== itemID) {
-            this._countedWords = { itemID, counts: countWords(text) };
-        }
-        return this._countedWords.counts;
+        const ordinary = this.ordinaryCache.get(this.activeHoverItemID);
+        if (ordinary) return ordinary.has(symbol);
+        const word = symbol.toLowerCase();
+        return FUNCTION_WORDS.has(word) || NOT_SHORT_FORMS.has(word);
     },
 
     /**
@@ -4579,7 +4586,7 @@ var AbbreviationHelper = {
         if (links.length) {
             if (above) this._addDivider(doc, tip);
             // Said when the heading does not show it ("DNA helicase" under DNA).
-            if (parts.linksFor && !word.includes(parts.linksFor)) this._addNote(doc, tip, 'Look up ' + parts.linksFor + ':');
+            if (parts.linksFor && !plainSigns(word).includes(parts.linksFor)) this._addNote(doc, tip, 'Look up ' + parts.linksFor + ':');
             this._addLinkGroups(doc, tip, links);
             above = true;
         }

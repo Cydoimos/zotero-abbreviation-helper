@@ -177,8 +177,9 @@ entries stay easy to find and you still receive improvements to the shipped defa
 
 - `userDefs`: your own definitions. These win over whatever the paper says.
 - `ignore`: never show a meaning for these.
-- `databases`: lookup links. `{q}` is the token without hyphens, `{raw}` the token as
-  written. A non-empty list here **replaces** the built-in databases.
+- `databases`: lookup links. `{q}` is the name the way gene databases list it, a symbol
+  without its hyphens (`IL6`), `{raw}` the name with them (`IL-6`). A non-empty list here
+  **replaces** the built-in databases.
 
 The file must be valid JSON, so it cannot contain comments. If it has a mistake, the
 plugin says so in the settings pane, leaves the file untouched, and uses only the

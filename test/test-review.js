@@ -231,28 +231,40 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     H.databaseLinksEnabled = true;
     const linksFor = (word, name) => H._lookupDatabaseLinks(word, name);
     const symbolOf = word => (linksFor(word) || { symbol: '' }).symbol;
-    H._setActiveHoverPairs(1, [D('Akt', 'protein kinase B')]);
+    H._setActiveHoverPairs(1, [D('Akt', 'protein kinase B'), D('H&E', 'hematoxylin and eosin'), D('Pol II', 'polymerase II')]);
     for (const word of ['p53', 'p38', 'mTOR', 'mTORC1', 'cGAS', 'dCas9', 'sgRNA', 'miR-21', 'NF-\u03baB', 'eIF2\u03b1', 'I\u03baB\u03b1', 'HeLa', 'KRas',
-      'c-Myc', 'Bcl-2', 'IL-6', 'MMP-9', 'A549', 'H1299', 'RAW264.7', 'Q15118', 'GDC-0941', 'EGFR', '4E-BP1', 'TNF-alpha',
-      'E-cadherin', '\u03b2-catenin', '\u03b3-secretase', 'glucose-6-phosphate', 'Inositol-3-phosphate', 'Akt']) {
+      'c-Myc', 'Bcl-2', 'IL-6', 'MMP-9', 'A549', 'H1299', 'RAW264.7', 'Kv1.5', 'Q15118', 'GDC-0941', 'EGFR', '4E-BP1', 'TNF-alpha',
+      'V131', 'cyclin-D1', 'HIF-1alpha', 'let-7a', 'caspase-3', 'galectin-3', 'interleukin-1\u03b2', '\u03b1-actinin-4', 'E-cadherin', '\u03b2-catenin', '\u03b3-secretase', 'glucose-6-phosphate', 'Inositol-3-phosphate', 'Akt']) {
       check('"' + word + '" gets database links', symbolOf(word) === word, symbolOf(word));
     }
-    for (const word of ['The', 'Wang', 'Wnt', 'Methods', 'Gyrd-Hansen', 'McGuire', 'well-known', 'T-cell', 'X-ray', 'C-terminal', 'S-phase',
-      'G-protein', '\u03b1-chain', '\u03b2-sheet', 'III', '10kDa', '100nm', '96-well', '10-fold', '2019', 'v2.3', '1Department', 'P.W.K.', 'PDAC.The',
-      'CD4/CD8', 'H&E', 'ER']) {
+    for (const word of ['The', 'Wang', 'Wnt', 'Methods', 'Gyrd-Hansen', 'El-Amin', 'McGuire', 'well-known', 'T-cell', 'X-ray', 'C-terminal', 'S-phase',
+      'G-protein', '\u03b1-chain', '\u03b2-sheet', 'III', 'protein-1', 'USA', 'DOI', 'V2.0', 'anti-HA', '10kDa', '100nm', '96-well', '10-fold', '2019', 'v2.3', '1Department', 'P.W.K.', 'PDAC.The',
+      'CD4/CD8', 'H&E', 'Pol II', 'ER', 'ERs', 'c.144', 'ref.15']) {
       check('"' + word + '" does not', symbolOf(word) === '', symbolOf(word));
     }
     for (const [word, symbol] of [['TP53-mutant', 'TP53'], ['EGFR\u2010looking', 'EGFR'], ['phospho-ERK', 'ERK'], ['Anti-PD-1', 'PD-1'], ['non-GFP', 'GFP'],
-      ['EGFRs', 'EGFR'], ['TLR22-Induced', 'TLR22'], ['Caspase-3-mediated', 'Caspase-3'], ['c-Myc-driven', 'c-Myc'],
+      ['EGFRs', 'EGFR'], ['GTPases', 'GTPase'], ['KRas', 'KRas'],
+      ['anti-E-cadherin', 'E-cadherin'], ['anti-\u03b2-catenin-treated', '\u03b2-catenin'], ['caspase-3-mediated', 'caspase-3'],
+      ['cyclin-D1-dependent', 'cyclin-D1'], ['TNF-alpha-induced', 'TNF-alpha'], ['non-phospho-ERK-like', 'ERK'],
+      // Not "pERK", which is another gene, nor "siEGFR".
+      ['p-ERK', 'ERK'], ['p-p38', 'p38'], ['si-EGFR', 'EGFR'],
+      ['TLR22-Induced', 'TLR22'], ['Caspase-3-mediated', 'Caspase-3'], ['c-Myc-driven', 'c-Myc'],
       ['E-cadherin-positive', 'E-cadherin'], ['Atg5-', 'Atg5'], ['Atg5\u2212', 'Atg5'], ['(IL-6).', 'IL-6'], ['TGF-\u00df1', 'TGF-\u03b21']]) {
       check('"' + word + '" is searched as ' + symbol, symbolOf(word) === symbol, symbolOf(word));
     }
-    // The paper tells words from symbols.
-    H.textCache.set(1, 'RESEARCH ARTICLE. This article shows CAR and ACT1 levels. A CAR, not a car. CRISPR cut exon4; the exon was lost. '
-      + 'Few cells43 lived, and cells died. Rad51 and rad51 were read. MATERIALS: all materials are listed.');
-    for (const word of ['ARTICLE', 'MATERIALS', 'exon4', 'cells43']) check('"' + word + '" is an ordinary word of the paper', symbolOf(word) === '', symbolOf(word));
-    for (const word of ['CAR', 'ACT1', 'CRISPR', 'rad51']) check('"' + word + '" is not', symbolOf(word) === word, symbolOf(word));
-    H.textCache.delete(1);
+    // The paper tells words from symbols, also a gene spelled like a word.
+    const paperText = 'RESEARCH ARTICLE\nThis article is about the circadian clock.\nMATERIALS AND METHODS\nThe materials and methods follow. '
+      + 'The clock gene CLOCK binds BMAL1. A clock ticks. We used a kit. This kit and that kit bind KIT, a receptor. '
+      + 'CRISPR cut exon4; the exon was lost, not exon5. Few cells43 lived, and cells died.\nRad51 and rad51 were read. type-2 cells, of any type. A phase-3 trial has a third phase. '
+      + 'Active caspase-3 is a caspase. See www.pnas.org.\nPNAS\nCLOCK\n';
+    H.ordinaryCache.set(1, sb.ordinaryWords(paperText));
+    for (const word of ['ARTICLE', 'MATERIALS', 'METHODS', 'AND', 'exon4', 'exon5', 'cells43', 'type-2', 'phase-3']) {
+      check('"' + word + '" is an ordinary word of the paper', symbolOf(word) === '', symbolOf(word));
+    }
+    for (const word of ['CLOCK', 'KIT', 'BMAL1', 'CRISPR', 'rad51', 'caspase-3', 'PNAS']) check('"' + word + '" is not', symbolOf(word) === word, symbolOf(word));
+    H.ordinaryCache.delete(1);
+    for (const word of ['THE', 'AND', 'FIGURE']) check('"' + word + '" gets no links without the text either', symbolOf(word) === '', symbolOf(word));
+    check('and EGFR does', symbolOf('EGFR') === 'EGFR');
     // Names of several words.
     const nameIn = (line, word) => {
       at(line, line.lastIndexOf(word) + 1);
@@ -275,15 +287,19 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     {
       H._setActiveHoverPairs(1, [D('DNA', 'deoxyribonucleic acid')]);
       H.databaseLinksModifier = 'none';
-      const linesOver = line => {
+      const linesOver = (line, word = 'DNA') => {
         const linksDoc = makeDoc();
-        H._wordAtPoint = () => { H._wordPlace = { text: line, at: line.indexOf('DNA') + 1 }; return 'DNA'; };
+        H._wordAtPoint = () => { H._wordPlace = { text: line, at: line.indexOf(word) + 1 }; return word; };
         H.lastHoverState = null;
         H._onReaderMouseMove(linksDoc, { clientX: 50, clientY: 50, target: null });
         return tip(linksDoc).childNodes.map(c => c.textContent);
       };
       check('over DNA in "DNA helicase", the links say that they search for it',
         linesOver('a DNA helicase').includes('Look up DNA helicase:'), linesOver('a DNA helicase').join(' / '));
+      H._setActiveHoverPairs(1, [D('IFN-\u03b3', 'interferon gamma')]);
+      check('nor for a hyphen of another kind', !linesOver('some IFN\u2010\u03b3 here', 'IFN\u2010\u03b3').some(l => /^Look up/.test(l)),
+        linesOver('some IFN\u2010\u03b3 here', 'IFN\u2010\u03b3').join(' / '));
+      H._setActiveHoverPairs(1, [D('DNA', 'deoxyribonucleic acid')]);
       check('over DNA alone, nothing is added', !linesOver('some DNA here').some(l => /^Look up/.test(l)));
       H._wordAtPoint = realWordAtPoint;
       H.databaseLinksModifier = 'shift';

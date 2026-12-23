@@ -18,10 +18,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **The tooltip stays under its word** instead of following the pointer, and
   fades as soon as you leave the word or let go of the key. It used to slide
   along, stop where the word ended, and hang there before disappearing.
-- **Database links for many more names**, such as p53, mTOR, cGAS, NF-κB,
-  E-cadherin and β-catenin, and for the symbol inside "TP53-mutant",
-  "phospho-ERK" or "Atg5-/-". Ordinary words in capitals ("ARTICLE",
-  "MATERIALS") no longer get them: the paper itself shows which those are.
+- **Database links for many more names**, such as p53, mTOR, NF-κB, caspase-3,
+  E-cadherin and β-catenin, and for the symbol inside "TP53-mutant", "p-ERK"
+  or "Atg5-/-". Ordinary words in capitals ("ARTICLE", "MATERIALS") no longer
+  get them: the paper itself shows which those are, and which are genes
+  spelled like a word (CLOCK, KIT).
   Names of several words are recognised for any enzyme ("DNA helicase",
   "HMG-CoA reductase"), and only while pointing at them; in "JNK pathway" the
   links now search for JNK.
