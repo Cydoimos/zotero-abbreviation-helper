@@ -213,6 +213,21 @@
         </menupopup>
       </menulist>
     </hbox>
+    <hbox align="center">
+      <label control="abbrev-settings-delay" value="Show after the pointer rests:"/>
+      <menulist native="true" id="abbrev-settings-delay"
+                preference="extensions.abbreviation-helper.hoverDelay">
+        <menupopup>
+          <menuitem value="0" label="Instant"/>
+          <menuitem value="100" label="Short pause (100 ms)"/>
+          <menuitem value="250" label="Medium pause (250 ms)"/>
+          <menuitem value="500" label="Long pause (500 ms)"/>
+        </menupopup>
+      </menulist>
+    </hbox>
+    <description class="abbrev-settings-hint">
+      A pointer passing over a word on its way elsewhere brings up nothing.
+    </description>
   </groupbox>
 
   <groupbox>

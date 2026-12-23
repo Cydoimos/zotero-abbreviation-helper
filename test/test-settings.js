@@ -161,7 +161,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   // platform control; without it a menulist renders as a plain grey pill and
   // looks nothing like the rest of Zotero's settings.
   const menulists = descend(frag).filter(e => e.tagName === 'menulist');
-  check('the pane has menulists', menulists.length === 6, menulists.length + '');
+  check('the pane has menulists', menulists.length === 7, menulists.length + '');
   // The pane is built around the three tooltips: a numbered section each.
   const headings = descend(frag).filter(e => e.tagName === 'h2').map(e => e.textContent || '');
   check('one numbered section per tooltip, in order',
@@ -386,7 +386,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     hoverEnabled: 'true', tooltipModifier: '"none"',
     databaseLinksEnabled: 'false', databaseLinksModifier: '"shift"',
     databaseLinksOnAbbreviations: 'true',
-    tooltipFontSize: '12', tooltipTheme: '"dark"', useLibraryDefinitions: 'true',
+    tooltipFontSize: '12', tooltipTheme: '"dark"', hoverDelay: '100', useLibraryDefinitions: 'true',
     showMeaningSource: 'true', usesEnabled: 'false', usesModifier: '"ctrl"', usesCount: '3'
   };
   const mismatched = Object.entries(codeDefaults)

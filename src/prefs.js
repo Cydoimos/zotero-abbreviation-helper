@@ -16,6 +16,7 @@ pref("extensions.abbreviation-helper.databaseLinksModifier", "shift");
 pref("extensions.abbreviation-helper.databaseLinksOnAbbreviations", true);
 pref("extensions.abbreviation-helper.tooltipFontSize", 12);
 pref("extensions.abbreviation-helper.tooltipTheme", "dark");
+pref("extensions.abbreviation-helper.hoverDelay", 100);
 pref("extensions.abbreviation-helper.disabledDatabases", "");
 pref("extensions.abbreviation-helper.enabledDatabases", "");
 pref("extensions.abbreviation-helper.useLibraryDefinitions", true);

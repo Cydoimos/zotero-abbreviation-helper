@@ -311,6 +311,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     const doc = makeDoc();
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' }]);
     H.databaseLinksEnabled = false;
+    H.hoverDelay = 0;   // what is shown; when, under "hover intent" below
     let word = 'GFP';
     H._wordAtPoint = () => word;
     const move = (x, y, target) => H._onReaderMouseMove(doc, { clientX: x, clientY: y, target: target || null });
@@ -349,6 +350,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H._setActiveHoverPairs(1, [{ abbr: 'EGFR', term: 'epidermal growth factor receptor' }]);
     H.databaseLinksEnabled = true;
     H.databaseLinksModifier = 'none';
+    H.hoverDelay = 0;
     let word = 'EGFR';
     H._wordAtPoint = () => word;
     H._onReaderMouseMove(doc, { clientX: 100, clientY: 100, target: null });
@@ -362,6 +364,53 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     check('B9 on the way to the tooltip it holds still', visible(doc) && tipOf(doc).textContent === shown);
     await new Promise(r => setTimeout(r, H.CORRIDOR_MS + 50));
     check('B9 but not for ever: it then follows the word under the pointer', !visible(doc) || !/EGFR/.test(tipOf(doc).textContent));
+    H.stop();
+  }
+  // ---------- hover intent: only a pointer that rests brings a tooltip ----------
+  {
+    const env = makeEnv({});
+    const H = await started(env);
+    const doc = makeDoc();
+    H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' },
+      { abbr: 'RFP', term: 'red fluorescent protein' }]);
+    H.databaseLinksEnabled = false;
+    check('hover intent is on by default, with a short pause', H.hoverDelay === 100);
+    let word = 'GFP';
+    H._wordAtPoint = () => word;
+    const move = (x, y) => H._onReaderMouseMove(doc, { clientX: x, clientY: y, target: null });
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+
+    move(100, 100);
+    check('nothing shows the moment the pointer reaches a word', !visible(doc));
+    // Sweep across the word fast: 30 px every 20 ms (1.5 px/ms).
+    for (let i = 1; i <= 8; i++) { await wait(20); move(100 + 30 * i, 100); }
+    word = null; move(400, 100);
+    await wait(250);
+    check('a pointer passing quickly over a word brings no tooltip', !visible(doc));
+
+    word = 'GFP';
+    move(100, 100);
+    await wait(260);
+    check('a pointer that rests on the word brings its tooltip after a pause',
+      visible(doc) && /green fluorescent/.test(tipOf(doc).textContent));
+    move(102, 101);
+    check('small moves within the word keep it, at once', visible(doc));
+
+    word = 'RFP';
+    move(160, 100);
+    check('the tooltip for the next word does not replace it at once', !/red fluorescent/.test(tipOf(doc).textContent));
+    await wait(260);
+    check('it does once the pointer rests there', visible(doc) && /red fluorescent/.test(tipOf(doc).textContent));
+
+    word = 'GFP';
+    move(100, 100);
+    H._onReaderMouseLeave(doc, { relatedTarget: null });
+    await wait(260);
+    check('leaving the page cancels a tooltip still waiting', !visible(doc) && H._intent === null);
+
+    H.hoverDelay = 0;
+    move(100, 100);
+    check('"Instant" shows it immediately, as before', visible(doc));
     H.stop();
   }
   {

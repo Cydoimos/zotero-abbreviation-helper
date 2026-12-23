@@ -121,7 +121,7 @@ the Settings window:
 | 1 · Meanings | Off, Always or a key; where each meaning comes from; definitions from your other papers |
 | 2 · Database Links | Off, Always or a key; links under a meaning; which databases |
 | 3 · Where a Word Is Used | Off or a key; how many uses are listed |
-| Tooltip Appearance | Text size and theme |
+| Tooltip Appearance | Text size, theme, and how long the pointer rests before a tooltip shows |
 | Ignore an Abbreviation… | Suppress a wrong detection |
 | Ignored Abbreviations (n) | Click any entry to stop ignoring it |
 | Open Abbreviations File… | Opens your settings file |
