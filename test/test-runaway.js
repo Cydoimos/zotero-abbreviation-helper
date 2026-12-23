@@ -62,7 +62,7 @@ const eqs = [
   ['HOMO', 'The orbital energy E(HOMO) is lower than the computed level E(HOMO) of the free ligand.'],
   ['KL', 'The fitted landscape is given by the relative entropy S(KL) and the divergence S(KL) is minimised.'],
   ['RD', 'The rotational diffusion coefficient D(RD) follows from the Stokes relation D(RD) = kT/8\u03c0\u03b7r3.'],
-  ['DFE', 'The fitness\nw = 1 + s (DFE)\nwas drawn from the distribution DFE, and DFE was gamma.']
+  ['DFE', 'The distribution of fitness effects enters as\nw = 1 + s (DFE)\nwhere DFE was sampled once, and DFE was gamma.']
 ];
 for (const [sf, text] of eqs) {
   const got = get(H._detectAbbreviations(text), sf);
@@ -75,6 +75,8 @@ const near = H._detectAbbreviations('The hazard ratio (HR) was estimated as HR =
 check('F: a definition before an equation is kept', get(near, 'HR') === 'hazard ratio' && get(near, 'MSE') === 'Mean squared error',
   JSON.stringify(near.map(p => p.abbr)));
 check('F: an ordinary bracketed definition is kept', get(near, 'GFP') === 'green fluorescent protein');
+const ion = H._detectAbbreviations('We loaded the cells with a sodium ion indicator for the Na+ ion (NI) and imaged NI. NI rose.');
+check('F: a plus that is part of a name is not an operator', !!get(ion, 'NI'), JSON.stringify(get(ion, 'NI')));
 
 // Case E: nothing in any output may exceed the hard cap.
 const all = [].concat(a, b, c, d);

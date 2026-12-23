@@ -736,7 +736,9 @@ var NOT_A_DEFINITION = /^\s*(?:e\.?\s?g\.?|for\s+example|such\s+as|see|cf\.?|com
 
 /**
  * Brackets that belong to an equation rather than to a sentence:
- *   - right after an operator: "y = 1 + s (DFE)", "exp(−t/τ) × (ER)";
+ *   - right after an operator, "exp(−t/τ) × (ER)", or after an operator and
+ *     a symbol, "y = 1 + s (DFE)". That operator must stand on its own: the
+ *     plus of "Na+ ion (NI)" and "CD4+ T (CDT)" is part of a name;
  *   - glued to a symbol of one to three letters, a variable or a function
  *     applied to an argument or subscript: "P(AB)", "E(HOMO)", "S(KL)",
  *     "D(RD)", "ln(KD)". A hyphenated name ("anti-CD3(OKT3)") is not a symbol.
@@ -745,6 +747,7 @@ var NOT_A_DEFINITION = /^\s*(?:e\.?\s?g\.?|for\s+example|such\s+as|see|cf\.?|com
 function mathBracket(text, open) {
     const before = text.slice(Math.max(0, open - 12), open);
     if (/[=+\u2212\u00d7\u00b7\u00f7*\/^<>\u2264\u2265\u2248\u221d\u2211\u220f\u222b]\s*$/.test(before)) return 'operator';
+    if (/\s[=+\u2212\u00d7\u00b7\u00f7*<>\u2264\u2265\u2248\u221d]\s+\p{L}[\p{L}\p{N}]{0,2}['\u2032]?\s+$/u.test(before)) return 'operator';
     if (/(?:^|[^\p{L}\p{N}\-\u2010\u2011.])\p{L}[\p{L}\p{N}]{0,2}['\u2032]?$/u.test(before)) return 'symbol';
     return '';
 }
