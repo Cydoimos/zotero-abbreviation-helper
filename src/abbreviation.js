@@ -1412,9 +1412,9 @@ var AbbreviationHelper = {
     hoverHideTimer: null,
     hoverPinnedDoc: null,
     // Whether the open tooltip has choices (database links, uses). Such a
-    // tooltip holds still while the pointer travels from the word to it,
-    // and can be clicked; one with only a meaning follows the pointer and
-    // lets clicks through to the page.
+    // tooltip stays while the pointer travels from the word to it, and can be
+    // clicked; one with only a meaning goes as soon as the pointer leaves the
+    // word, and lets clicks through to the page.
     hoverInteractiveTooltip: false,
     // Whether the pointer is on the tooltip itself; it then stays as it is
     // when a modifier key goes up or down (see _onModifierKey).
@@ -1436,8 +1436,8 @@ var AbbreviationHelper = {
     // Why the abbreviations file could not be read, or null when it is fine.
     // While it is set, nothing writes to the file.
     userFileError: null,
-    // How long the pointer may spend heading for a tooltip with links before
-    // the tooltip goes back to following the word under the pointer.
+    // How long the pointer may spend heading for a tooltip with choices before
+    // whatever is under it counts again.
     CORRIDOR_MS: 350,
     // Hover intent: a tooltip comes only once the pointer has rested on a
     // word, moving slower than HOVER_SPEED (pixels per millisecond), for
@@ -3492,7 +3492,7 @@ var AbbreviationHelper = {
         // On another word: the tooltip for the last one goes, and the new
         // one waits until the pointer rests (see _checkHoverIntent).
         this.lastHoverState = null;
-        if (this._isHoverTooltipVisible(doc)) this._scheduleHoverHide(doc, 120);
+        if (this._isHoverTooltipVisible(doc)) this._fadeHoverTooltip(doc, this.FADE_MS);
         this._trackHoverIntent(doc, x, y, target);
     },
 
@@ -3543,24 +3543,25 @@ var AbbreviationHelper = {
         const token = knownToken !== undefined ? knownToken : this._wordAtPoint(doc, x, y);
         if (!token) {
             this.lastHoverState = null;
-            this._scheduleHoverHide(doc, 120);
+            this._fadeHoverTooltip(doc, this.FADE_MS);
             return;
         }
-        this._cancelHoverHide();
-
-        // Still on the word the tooltip already shows: only follow the
-        // pointer, without rebuilding the tooltip. A tooltip with links stays
-        // put so it can be reached.
+        // Still on the word the tooltip already shows: it stays where it is.
+        // The same word written again nearby has a place of its own.
+        const box = this._wordBox;
         const state = this.lastHoverState;
         if (state && state.doc === doc && state.token === token && state.target === target
+            && this._sameBox(state.box, box)
             && this._renderedSig === this._hoverSignature(token) && this._isHoverTooltipVisible(doc)) {
+            this._cancelHoverHide();
             state.x = x;
             state.y = y;
-            if (!this.hoverInteractiveTooltip) this._moveHoverTooltip(doc, x, y);
+            // The way to a tooltip with choices starts where the pointer is now.
+            this.hoverAnchor = { x, y };
             return;
         }
 
-        this.lastHoverState = { doc, x, y, token, dbToken: undefined, target };
+        this.lastHoverState = { doc, x, y, token, box, dbToken: undefined, target };
         this._renderHoverFromState(this.lastHoverState);
     },
 
@@ -3718,7 +3719,10 @@ var AbbreviationHelper = {
         const linksOn = this._databaseLinksCurrentlyAllowed();
         const usesOn = this.usesEnabled && this._modifierSatisfied(this.usesModifier);
         if (!meaningOn && !linksOn && !usesOn) {
-            this._hideHoverTooltip(doc);
+            // The key was let go: fading, not cut off, so a key that is not
+            // held down firmly does not make the tooltip blink.
+            this._renderedSig = null;
+            this._fadeHoverTooltip(doc, this.FADE_MS);
             return;
         }
 
@@ -3743,7 +3747,7 @@ var AbbreviationHelper = {
 
         if (!meaning && !links && !uses) {
             this._renderedSig = null;
-            this._scheduleHoverHide(doc, 120);
+            this._fadeHoverTooltip(doc, this.FADE_MS);
             return;
         }
         // The short form as detected, not as hovered ("DNA." at the end of a
@@ -3754,7 +3758,7 @@ var AbbreviationHelper = {
             meaning: meaning && { term: meaning.term, certainty: meaning.certainty },
             links: links && links.groups,
             uses, usesWord
-        });
+        }, state.box);
         this._renderedSig = this._hoverSignature(token);
     },
 
@@ -4092,9 +4096,11 @@ var AbbreviationHelper = {
     /**
      * The word under (x, y) in a reader page, or ''. Short forms joined by a
      * slash ("CD4/CD8") give the part under the pointer, unless the whole word
-     * means something itself ("LC-MS/MS").
+     * means something itself ("LC-MS/MS"). Where the word is drawn is left in
+     * _wordBox, for placing its tooltip.
      */
     _wordAtPoint(doc, x, y) {
+        this._wordBox = null;
         // Letters and digits of any script ("Müller", "protéine", "β-actin"),
         // and what joins the parts of a short form ("IL-6", "RAW264.7", "CD4/CD8").
         const WORD_CHAR = /[\p{L}\p{M}\p{N}\-‐‑–—⋅·.\/]/u;
@@ -4111,10 +4117,10 @@ var AbbreviationHelper = {
                 range.setStart(node, start);
                 range.setEnd(node, end);
                 for (const r of range.getClientRects()) {
-                    if (x >= r.left - padX && x <= r.right + padX && y >= r.top - padY && y <= r.bottom + padY) return true;
+                    if (x >= r.left - padX && x <= r.right + padX && y >= r.top - padY && y <= r.bottom + padY) return r;
                 }
             } catch (e) {}
-            return false;
+            return null;
         };
         const explained = t => !!this._lookupHover(t) || !!this._lookupDatabaseLinks(t);
         // The word around a character offset in a text node.
@@ -4124,13 +4130,18 @@ var AbbreviationHelper = {
             while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
             while (end < text.length && WORD_CHAR.test(text[end])) end++;
             const word = text.slice(start, end);
-            if (!word || !isUnder(node, start, end)) return '';
+            const box = word ? isUnder(node, start, end) : null;
+            if (!box) return '';
+            this._wordBox = box;
             if (word.includes('/') && !explained(word)) {
                 const at = Math.min(Math.max(offset, start), end) - start;
                 const from = at > 0 ? word.lastIndexOf('/', at - 1) + 1 : 0;
                 const to = word.indexOf('/', at);
                 const part = word.slice(from, to < 0 ? word.length : to);
-                if (part) return part;
+                if (part) {
+                    this._wordBox = isUnder(node, start + from, start + from + part.length) || box;
+                    return part;
+                }
             }
             return word;
         };
@@ -4286,8 +4297,9 @@ var AbbreviationHelper = {
      * Numbers run on from one part to the next, so each choice has its own.
      * parts: { word, meaning: { term, certainty }, links: groups,
      *          uses: a findUses result, usesWord: the word looked up }.
+     * box: where the word is drawn (see _wordAtPoint).
      */
-    _showTooltip(doc, x, y, parts) {
+    _showTooltip(doc, x, y, parts, box) {
         const { word, meaning, uses } = parts;
         const links = (parts.links || []).filter(g => g && g.links && g.links.length);
         const shown = meaning ? this._meaningAndOrigin(meaning.term, meaning.certainty) : null;
@@ -4309,7 +4321,7 @@ var AbbreviationHelper = {
         }
         if (this.activeChoices.length) this._finishChoices(doc, tip);
         else this._finishPlain(tip);
-        this._positionHoverTooltip(doc, tip, x, y);
+        this._positionHoverTooltip(doc, tip, x, y, box);
     },
 
 
@@ -4551,57 +4563,49 @@ var AbbreviationHelper = {
             });
             tip.addEventListener('mouseleave', () => {
                 this._pointerOnTooltip = false;
-                this._scheduleHoverHide(doc, 250);
+                this._fadeHoverTooltip(doc, this.FADE_LEFT_MS);
             });
             doc.body.appendChild(tip);
         }
         return tip;
     },
 
-    _positionHoverTooltip(doc, tip, x, y) {
+    /**
+     * Show the tooltip just under its word, starting where the word starts,
+     * or above it when there is no room below. It stays there while the
+     * pointer is on the word: a tooltip that follows the pointer slides over
+     * the text and has to stop somewhere when the word ends.
+     */
+    _positionHoverTooltip(doc, tip, x, y, box) {
         this._cancelHoverHide();
         this.hoverPinnedDoc = doc || null;
         tip.style.display = 'block';
-        const margin = 14;
-        let left = x + margin;
-        let top = y + margin;
+        const word = box || { left: x, right: x, top: y, bottom: y };
+        const gap = 8, padding = 8, edge = 8;
         const vw = doc.defaultView ? doc.defaultView.innerWidth : 1000;
         const vh = doc.defaultView ? doc.defaultView.innerHeight : 800;
+        // Measured at the left edge, where nothing squeezes its width.
+        tip.style.left = edge + 'px';
+        tip.style.top = edge + 'px';
+        const { width, height } = tip.getBoundingClientRect();
+        // The tooltip's text lines up with the word, not its border.
+        const left = Math.max(edge, Math.min(word.left - padding, vw - edge - width));
+        let top = word.bottom + gap;
+        if (top + height > vh - edge) {
+            const above = word.top - gap - height;
+            top = above >= edge ? above : Math.max(edge, vh - edge - height);
+        }
         tip.style.left = left + 'px';
         tip.style.top = top + 'px';
-        const rect = tip.getBoundingClientRect();
-        if (rect.right > vw - 8) left = Math.max(8, x - rect.width - margin);
-        if (rect.bottom > vh - 8) top = Math.max(8, y - rect.height - margin);
-        tip.style.left = left + 'px';
-        tip.style.top = top + 'px';
-        // Remembered so the tooltip can follow the pointer without measuring
-        // it again, and so the way to a tooltip with links can be recognised.
-        this._tipBox = { doc, left, top, width: rect.width, height: rect.height };
+        // Remembered to recognise the way to a tooltip with choices.
+        this._tipBox = { doc, left, top, width, height };
         this.hoverAnchor = { x, y };
     },
 
-    /**
-     * Follow the pointer across the same word, using the size measured when
-     * the tooltip was drawn, so no layout has to be recalculated.
-     */
-    _moveHoverTooltip(doc, x, y) {
-        const b = this._tipBox;
-        if (!b || b.doc !== doc) return;
-        let tip = null;
-        try { tip = doc.getElementById('abbreviation-helper-tooltip'); } catch (e) {}
-        if (!tip) return;
-        const margin = 14;
-        const vw = doc.defaultView ? doc.defaultView.innerWidth : 1000;
-        const vh = doc.defaultView ? doc.defaultView.innerHeight : 800;
-        let left = x + margin;
-        let top = y + margin;
-        if (left + b.width > vw - 8) left = Math.max(8, x - b.width - margin);
-        if (top + b.height > vh - 8) top = Math.max(8, y - b.height - margin);
-        tip.style.left = left + 'px';
-        tip.style.top = top + 'px';
-        b.left = left;
-        b.top = top;
-        this.hoverAnchor = { x, y };
+    /** The same place, give or take the rounding of a text layer. */
+    _sameBox(a, b) {
+        if (!a || !b) return a === b;
+        return Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2;
     },
 
     _isHoverTooltipVisible(doc) {
@@ -4624,7 +4628,7 @@ var AbbreviationHelper = {
             }
         } catch (e) {}
         // Clicking anywhere else, in this page or another, dismisses a tooltip
-        // with links, so it cannot linger; a plain one follows the pointer.
+        // with choices, so it cannot linger; a plain one goes with its word.
         if (this.hoverInteractiveTooltip) this._forgetHover(this.hoverPinnedDoc || doc);
     },
 
@@ -4776,18 +4780,46 @@ var AbbreviationHelper = {
         } catch (e) {}
     },
 
-    _scheduleHoverHide(doc, delay) {
+    // How long a tooltip takes to fade: off its word, and off the tooltip
+    // itself, which gives more time to come back to its choices.
+    FADE_MS: 100,
+    FADE_LEFT_MS: 250,
+
+    /**
+     * Fade the tooltip out, starting at once, and hide it when it is gone.
+     * Coming back in time shows it in full again (_cancelHoverHide), so a slip
+     * off the word does not make it blink.
+     */
+    _fadeHoverTooltip(doc, ms) {
+        // Already fading: moving on must not start it over.
+        if (this.hoverHideTimer && this._fadingTip) return;
         this._cancelHoverHide();
+        try {
+            const tip = doc.getElementById('abbreviation-helper-tooltip');
+            if (tip && tip.style.display !== 'none') {
+                this._fadingTip = tip;
+                tip.style.transition = 'opacity ' + ms + 'ms ease-in';
+                tip.style.opacity = '0';
+            }
+        } catch (e) {}
         this.hoverHideTimer = setTimeout(() => {
             this.hoverHideTimer = null;
             this._hideHoverTooltip(doc);
-        }, delay || 500);
+        }, ms);
     },
 
+    /** Stop hiding the tooltip, and undo a fade that has begun. */
     _cancelHoverHide() {
         if (this.hoverHideTimer) {
             clearTimeout(this.hoverHideTimer);
             this.hoverHideTimer = null;
+        }
+        if (this._fadingTip) {
+            try {
+                this._fadingTip.style.transition = 'none';
+                this._fadingTip.style.opacity = '1';
+            } catch (e) {}
+            this._fadingTip = null;
         }
     },
 
@@ -4802,7 +4834,6 @@ var AbbreviationHelper = {
     },
 
     _hideHoverTooltip(doc) {
-        this._cancelHoverHide();
         this._clearCorridor();
         this._pointerOnTooltip = false;
         this.hoverPinnedDoc = null;
@@ -4818,5 +4849,7 @@ var AbbreviationHelper = {
                 tip.dataset.abbreviationHelperInteractive = 'false';
             }
         } catch (e) {}
+        // Last, so a tooltip that was fading is not seen in full again.
+        this._cancelHoverHide();
     }
 };

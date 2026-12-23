@@ -225,6 +225,7 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
     H.databaseLinksModifier = 'alt';
     H._refreshHoverFromLastState(doc);   // what a changed setting does
     hover(91);
+    await wait(H.FADE_MS + 30);
     check('links on Alt (Option) do not show without it', !shown());
     hover(92, { altKey: true });
     check('and show while it is held, though meanings need Shift', shown() && rows(doc)[0] === 'TP53 — look it up in a database');
@@ -248,6 +249,7 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
     H.usesModifier = 'shift';
     word = 'EGFR';
     hover(100);
+    await wait(H.FADE_MS + 30);
     check('all three on Shift: nothing without it', !shown());
     hover(101, { shiftKey: true });
     const r = rows(doc);

@@ -14,6 +14,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   500 ms, a pointer passing over a word on its way elsewhere brings up
   nothing. Off by default. (By @lnatero in #4.)
 
+### Changed
+- **The tooltip stays under its word** instead of following the pointer, and
+  fades as soon as you leave the word or let go of the key. It used to slide
+  along, stop where the word ended, and hang there before disappearing.
+
 ### Fixed
 - Brackets in equations, such as "P(AB)" or "E(HOMO)", are no longer taken
   for definitions. (By @lnatero in #5.)

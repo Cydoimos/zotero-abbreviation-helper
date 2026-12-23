@@ -312,18 +312,51 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' }]);
     H.databaseLinksEnabled = false;
     H.hoverDelay = 0;   // what is shown; when, under "hover intent" below
-    let word = 'GFP';
-    H._wordAtPoint = () => word;
+    // GFP, 30 px wide, drawn at (90, 92); nothing around it.
+    let word = 'GFP', box = { left: 90, right: 120, top: 92, bottom: 106 };
+    H._wordAtPoint = () => { H._wordBox = word ? box : null; return word; };
     const move = (x, y, target) => H._onReaderMouseMove(doc, { clientX: x, clientY: y, target: target || null });
+    const at = () => tipOf(doc).style.left + ',' + tipOf(doc).style.top;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
 
     move(100, 100);
     check('hover shows the meaning', visible(doc) && /green fluorescent/.test(tipOf(doc).textContent));
+    check('just under the word, its text in line with it', at() === '82px,114px', at());
     check('B9 a plain tooltip lets the mouse pass through', tipOf(doc).style.pointerEvents === 'none');
     const made = doc.created;
     move(103, 101);
     check('P4 moving within the same word does not rebuild the tooltip', doc.created === made,
       (doc.created - made) + ' elements made');
-    check('P4 but the tooltip still follows the pointer', tipOf(doc).style.left === '117px');
+    move(118, 95);
+    check('the tooltip stays where it is, it does not follow the pointer', at() === '82px,114px', at());
+    word = '';
+    move(130, 95);
+    check('off the word, it starts to fade at once', visible(doc) && tipOf(doc).style.opacity === '0'
+      && tipOf(doc).style.transition === 'opacity ' + H.FADE_MS + 'ms ease-in');
+    await wait(H.FADE_MS / 2);
+    move(140, 95);
+    await wait(H.FADE_MS / 2 + 30);
+    check('moving on does not hold it up: it is gone when the fade ends', !visible(doc));
+    word = 'GFP'; move(100, 100);
+    word = 'next'; move(130, 95);
+    await wait(H.FADE_MS / 2);
+    word = 'words'; move(170, 95);
+    check('over words without a meaning it fades just the same, without coming back', tipOf(doc).style.opacity === '0');
+    await wait(H.FADE_MS / 2 + 30);
+    check('and is gone as soon', !visible(doc));
+    word = 'GFP'; move(100, 100);
+    word = ''; move(130, 95);
+    word = 'GFP'; move(118, 100);
+    check('coming back in time shows it in full again', visible(doc) && tipOf(doc).style.opacity === '1');
+    await wait(H.FADE_MS + 30);
+    check('and it stays', visible(doc));
+    box = { left: 300, right: 330, top: 92, bottom: 106 };
+    move(310, 100);
+    check('the same word further on has the tooltip under it', at() === '292px,114px', at());
+    box = { left: 1180, right: 1198, top: 780, bottom: 794 };
+    move(1190, 785);
+    check('at the corner of the page it goes above the word, and stays on the page', at() === '992px,732px', at());
+    box = { left: 90, right: 120, top: 92, bottom: 106 };
 
     H._forgetHover(doc); // what scrolling does
     H._onReaderKeyDown(doc, { key: 'Shift', shiftKey: true });
@@ -352,7 +385,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H.databaseLinksModifier = 'none';
     H.hoverDelay = 0;
     let word = 'EGFR';
-    H._wordAtPoint = () => word;
+    H._wordAtPoint = () => { H._wordBox = { left: 90, right: 125, top: 92, bottom: 106 }; return word; };
     H._onReaderMouseMove(doc, { clientX: 100, clientY: 100, target: null });
     const tip = tipOf(doc);
     check('B9 a tooltip with links can be clicked', tip && tip.style.pointerEvents === 'auto');
@@ -363,7 +396,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H._onReaderMouseMove(doc, { clientX: 108, clientY: 110, target: null });
     check('B9 on the way to the tooltip it holds still', visible(doc) && tipOf(doc).textContent === shown);
     await new Promise(r => setTimeout(r, H.CORRIDOR_MS + 50));
-    check('B9 but not for ever: it then follows the word under the pointer', !visible(doc) || !/EGFR/.test(tipOf(doc).textContent));
+    check('B9 but not for ever: the word under the pointer then counts', !visible(doc) || !/EGFR/.test(tipOf(doc).textContent));
     H.stop();
   }
   // ---------- hover intent: only a pointer that rests brings a tooltip ----------
@@ -417,6 +450,10 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     check('with a key set, resting on the word alone shows nothing', !visible(doc));
     H._onReaderKeyDown(doc, { key: 'Shift', shiftKey: true });
     check('pressing the key then shows it at once', visible(doc));
+    H._onReaderKeyUp(doc, { key: 'Shift', shiftKey: false });
+    await wait(H.FADE_MS / 2);
+    H._onReaderKeyDown(doc, { key: 'Shift', shiftKey: true });
+    check('a key that slips for a moment does not make it blink', visible(doc) && tipOf(doc).style.opacity === '1');
     H._onReaderKeyUp(doc, { key: 'Shift', shiftKey: false });
     await wait(150);
     check('letting go hides it', !visible(doc));
