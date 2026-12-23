@@ -233,7 +233,7 @@ function shortFormUnits(sf) {
             i = j;
             continue;
         }
-        const lower = ch.toLowerCase();
+        const lower = ch.toLowerCase().replace('\u00b5', '\u03bc');
         if (GREEK_NAMES[lower]) units.push({ kind: 'greek', text: lower });
         else if (/\p{L}/u.test(ch)) units.push({ kind: 'letter', text: lower });
         i++;
@@ -349,6 +349,7 @@ function unitMatches(unit, chars, words) {
             }
             if (!ch.partStart || fw) continue;
             if (unit.kind === 'greek' && startsWith(p, GREEK_NAMES[unit.text])) at(p, GREEK_NAMES[unit.text].length, 3, true);
+            if (unit.text === '\u03bc' && startsWith(p, 'micro')) at(p, 5, 3, true);        // µTAS
             if (unit.text === 'x' && X_WORDS.some(x => startsWith(p, x))) at(p, 1, 2.5, true);
         } else {
             // A number: the same digits (not inside a longer number), or a
@@ -835,7 +836,7 @@ function keyCandidates(text, add) {
 // ---- explicit abbreviation lists ----------------------------------------------------
 
 // "Abbreviations:" anywhere, or an "Abbreviations" heading at the start of a line.
-var LIST_HEADER = /(?:^|\n)[ \t]*(?:Table\s+\d+\s*[|.:]\s*)?(?:(?:the\s+)?list\s+of\s+abbreviations|(?:non-?standard\s+)?abbreviations?(?:\s+and\s+(?:acronyms|symbols))?(?:\s+used)?)[ \t]*[:.\-\u2013\u2014]?[ \t]*(?=\S)|\b(?:abbreviations?|abbreviation\s+key)(?:\s+used(?:\s+in\s+this\s+(?:paper|study|article|work))?(?:\s+are)?)?[ \t]*:[ \t]*/gi;
+var LIST_HEADER = /(?:^|\n)[ \t]*(?:Table\s+\d+\s*[|.:]\s*)?(?:(?:the\s+)?list\s+of\s+abbreviations|(?:non-?standard\s+)?abbreviations?(?![a-z])(?:\s+and\s+(?:acronyms|symbols))?(?:\s+used)?)[ \t]*[:.\-\u2013\u2014]?[ \t]*\n?[ \t]*(?=\S)|\b(?:abbreviations?|abbreviation\s+key)(?:\s+used(?:\s+in\s+this\s+(?:paper|study|article|work))?(?:\s+are)?)?[ \t]*:[ \t]*/gi;
 var LIST_END = /\n[ \t]*\n|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u2029]|\u00a9|www\.|https?:\/\/|\b(?:METHODS|RESULTS|INTRODUCTION|DISCUSSION|References|Declarations|Supplementary\s+Information)\b/;
 
 function splitAbbreviationEntries(block) {
@@ -865,13 +866,37 @@ function splitAbbreviationEntries(block) {
         }
         return mi === -1 ? [] : entry(chunk.slice(0, mi).trim(), clean(chunk.slice(mi + 1)));
     };
-    // "SF long form"
+    // "SF long form": with nothing between them, the letters have to agree,
+    // or prose and every line of a contents page would be entries ("PCR and
+    // blotting"). Between commas, it is enough that most of the list does
+    // ("AMED Japan Agency for Medical Research and Development").
+    const fit = (abbr, term) => (alignLongForm(abbr, term, 'start') || { quality: 0 }).quality;
+    const mostlyFit = list => list.filter(e => fit(e.abbr, e.term) >= 1).length * 2 >= list.length ? list : [];
     const spaced = chunk => {
         const c = chunk.replace(/\s+/g, ' ');
         const sp = c.indexOf(' ');
         if (sp < 1) return [];
-        const term = clean(c.slice(sp + 1));
-        return /\p{L}{3}/u.test(term) ? entry(c.slice(0, sp).replace(/[,:]$/, ''), term) : [];
+        const abbr = c.slice(0, sp).replace(/[,:]$/, ''), term = clean(c.slice(sp + 1));
+        return /\p{L}{3}/u.test(term) ? entry(abbr, term) : [];
+    };
+    const spacedFit = line => spaced(line).filter(e => fit(e.abbr, e.term) >= 1);
+    // One entry per line, where a long one may run on into the next line
+    // ("DdRp DNA-dependent" / "RNA polymerase").
+    const perLine = () => {
+        const out = [], lines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
+        let misses = 0;
+        for (let i = 0; i < lines.length && misses < 2; i++) {
+            const alone = spacedFit(lines[i]);
+            const joined = i + 1 < lines.length && !spacedFit(lines[i + 1]).length ? spacedFit(lines[i] + ' ' + lines[i + 1]) : [];
+            const better = joined.length && (!alone.length || fit(joined[0].abbr, joined[0].term) > fit(alone[0].abbr, alone[0].term));
+            const found = better ? joined : alone;
+            if (better) i++;
+            if (found.length) misses = 0;
+            else if (out.length) misses++;
+            out.push(...found);
+            if (found.length && lines[i].length > 200) break;
+        }
+        return out;
     };
     const read = (separator, parse) => {
         const out = [];
@@ -890,7 +915,7 @@ function splitAbbreviationEntries(block) {
     };
     const layouts = [
         read(/;+/, delimited), read(/,\s*(?=[\p{Lu}\p{N}])/u, delimited),
-        read(/,\s*(?=[\p{L}\p{N}])/u, spaced), read(/;+/, spaced), read(/\n+/, spaced)
+        mostlyFit(read(/,\s*(?=[\p{L}\p{N}])/u, spaced)), mostlyFit(read(/;+/, spaced)), perLine()
     ];
     return layouts.reduce((best, l) => l.length > best.length ? l : best, []);
 }
@@ -900,6 +925,7 @@ function trimListLongForm(abbr, term) {
     let t = String(term || '').replace(/\s+/g, ' ').trim();
     const sentence = t.search(/\.\s+[\p{Lu}“"(\[]/u);
     if (sentence > 0) t = t.slice(0, sentence);
+    t = t.replace(/\.\s+\d{1,4}$/, '');         // the page number after a list
     t = t.replace(/\s*\[\d+(?:\s*[,\u2013-]\s*\d+)*\]\s*$/, '').replace(/\s*\([^)]{8,}\)\s*$/, '').trim();
     // A run-on into body text: when the short form aligns with the start and
     // more than two words follow its last aligned word, cut there. One or two

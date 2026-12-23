@@ -241,6 +241,21 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
       .some(p => p.abbr === 'H & E' && p.term === 'hematoxylin and eosin'));
     check('panels "(A&B)" define nothing', !detect('Cells were counted as bars (A&B). Values are shown as boxes (A & B). A&B rose. A&B fell.')
       .some(p => p.abbr.includes('&')));
+    // Abbreviation lists under a heading of their own.
+    const list = (head, body) => detect('Text.\n' + head + '\n' + body + '\n\n1 Introduction\nWe used CHO, DdRp, AAV and ER here.\n')
+      .map(p => p.abbr + '=' + p.term).join('; ');
+    const three = 'AAV=adeno-associated virus; CHO=Chinese hamster ovary; ER=endoplasmic reticulum';
+    for (const [name, head, body, want] of [
+      ['commas and a page number', 'Abbreviations', 'AAV, adeno-associated virus; CHO, Chinese hamster ovary; ER, endoplasmic reticulum.\n4', three],
+      ['one per line', 'List of abbreviations', 'AAV adeno-associated virus\nCHO Chinese hamster ovary\nER endoplasmic reticulum', three],
+      ['short and long forms on lines of their own', 'Abbreviations', 'AAV\nadeno-associated virus\nCHO\nChinese hamster ovary\nER\nendoplasmic reticulum', three],
+      ['an entry that runs over the line', 'List of abbreviations', 'AAV adeno-associated virus\nDdRp DNA-dependent\nRNA polymerase\nER endoplasmic reticulum',
+        'AAV=adeno-associated virus; DdRp=DNA-dependent RNA polymerase; ER=endoplasmic reticulum'],
+      ['prose under the heading', 'Abbreviations', 'All abbreviations are defined at first use in the text. The CHO cells were bought. DNA was cut, and RNA was made.', ''],
+      ['a contents page', 'List of abbreviations', 'IV\n1 Introduction\nPCR and Western blot 12\nDNA extraction 14', '']
+    ]) check('abbreviation list, ' + name, list(head, body) === want, list(head, body));
+    check('the \u00b5 of \u00b5TAS stands for micro', detect('A micro total analysis system (\u00b5TAS) ran. The \u00b5TAS ran.')
+      .some(p => p.term === 'micro total analysis system' && p.certainty === 'defined'));
     check('ignoring "SD" leaves "SDS" alone', detect('Sodium dodecyl sulfate (SDS) was added. SDS was removed.', { ignore: ['SD'] }).some(p => p.abbr === 'SDS'));
     check('"U&U" in a formula or a name is not', !detect('The value a&b was read. Smith&Jones wrote it (Smith&Jones).').length);
     const bp = detect('We placed a 7-base pair (bp) stem. The bp count rose. PDK1 bound. Abbreviations: PDK1 = = pyruvate dehydrogenase kinase 1; EV = extracellular vesicle.');

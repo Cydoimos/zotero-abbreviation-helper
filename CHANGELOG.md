@@ -31,6 +31,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - "SDS" is no longer taken for the plural of "SD", nor "EMS" for that of "EM".
 - A meaning no longer starts with a stray sign or an amount ("4%
   paraformaldehyde", "7-base pair").
+- **Abbreviation lists** with the heading on a line of its own are read, also
+  one entry per line, with an entry that runs on into the next line.
 - Brackets in equations, such as "P(AB)" or "E(HOMO)", are no longer taken
   for definitions. (By @lnatero in #5.)
 
