@@ -13,8 +13,8 @@
  *   - the ignore list, editable in place
  *   - the database list, which comes from the abbreviations file
  *
- * All of these live in the abbreviations JSON file rather than in
- * preferences, so they cannot be expressed as `preference="..."` bindings.
+ * The last three live in the abbreviations file rather than in preferences, so
+ * they cannot be expressed as `preference="..."` bindings.
  *
  * Nothing here may throw: a broken pane would make Zotero's whole Settings
  * window unusable, which is far worse than a missing control.
@@ -428,9 +428,11 @@ var AbbrevSettings = {
     },
 
     // Each tooltip's switch, with its "Show:" choice on the same line and
-    // the options indented under it: they only apply while it is ticked.
+    // the options indented under it: they only apply while it is ticked. One
+    // of the options has an option of its own; it stands after its tooltip.
     DEPENDENTS: [
         ['abbrev-settings-hover', ['abbrev-settings-hover-show', 'abbrev-settings-hover-dependent']],
+        ['abbrev-settings-library', ['abbrev-settings-library-dependent']],
         ['abbrev-settings-db-enabled', ['abbrev-settings-db-show', 'abbrev-settings-db-dependent']],
         ['abbrev-settings-uses', ['abbrev-settings-uses-show', 'abbrev-settings-uses-dependent']]
     ],
@@ -441,13 +443,15 @@ var AbbrevSettings = {
      */
     _syncDependents() {
         for (const [masterId, dependentIds] of this.DEPENDENTS) {
-            if (!this._byId(masterId)) continue;
-            const on = this._isTicked(masterId);
+            const master = this._byId(masterId);
+            if (!master) continue;
+            const on = this._isTicked(masterId) && !master.disabled;
             for (const id of dependentIds) {
                 const dependent = this._byId(id);
                 if (!dependent) continue;
                 dependent.setAttribute('disabled', on ? 'false' : 'true');
-                dependent.style.opacity = on ? '' : '0.5';
+                // Greyed out once, not again inside a part that already is.
+                dependent.style.opacity = on || master.disabled ? '' : '0.5';
                 for (const control of this._controlsIn(dependent)) control.disabled = !on;
             }
         }

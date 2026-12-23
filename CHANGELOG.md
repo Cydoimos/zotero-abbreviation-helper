@@ -20,6 +20,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **A pause before a tooltip shows**, under Appearance: with 100, 250 or
   500 ms, a pointer passing over a word on its way elsewhere brings up
   nothing. Off by default. (By @lnatero in #4.)
+- **Definitions from other Zotero libraries**, such as group libraries, can be
+  left out: untick **Also from my other libraries** under Meanings. On by
+  default, as before.
 - **Papers opened in a window of their own** get tooltips too.
 
 ### Changed
@@ -57,7 +60,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Your abbreviations file is safer.** If saving fails, the old file stays and
   you are told, where the plugin used to write over it a second time. A part
   typed in the wrong shape is named in the settings and never overwritten. The
-  last version is kept as `abbreviations.json.bak`.
+  last version is kept as `abbreviations.json.bak`. Spaces around an entry
+  typed by hand no longer matter.
 - A stray "(;)" in a PDF, or the word "constructor" in brackets, no longer
   costs the paper all its meanings.
 - **Forget learned definitions** no longer learns the open paper again at once,

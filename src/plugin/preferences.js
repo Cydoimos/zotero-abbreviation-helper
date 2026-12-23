@@ -37,6 +37,9 @@ Object.assign(AbbreviationHelper, {
     // Fill in abbreviations a paper uses without defining them with the
     // meanings the user's other papers define (see learned-definitions.js).
     useLibraryDefinitions: true,
+    // Whether those may be in another Zotero library than the paper being read
+    // (My Library, a group library).
+    useOtherLibraries: true,
     // How many milliseconds the pointer has to rest on a word before its
     // tooltip comes (see _trackHoverIntent). 0, the default, shows it at once.
     hoverDelay: 0,
@@ -98,6 +101,7 @@ Object.assign(AbbreviationHelper, {
         this.databaseLinksOnAbbreviations = this._getPref('databaseLinksOnAbbreviations', this.databaseLinksOnAbbreviations);
         this.databaseLinksEnabled = this._getPref('databaseLinksEnabled', this.databaseLinksEnabled);
         this.useLibraryDefinitions = this._getPref('useLibraryDefinitions', this.useLibraryDefinitions);
+        this.useOtherLibraries = this._getPref('useOtherLibraries', this.useOtherLibraries);
         this.showMeaningSource = this._getPref('showMeaningSource', this.showMeaningSource);
         this.usesEnabled = this._getPref('usesEnabled', this.usesEnabled);
         this.usesModifier = oneOf('usesModifier', this.MODIFIERS.filter(m => m !== 'none'), 'ctrl');
@@ -128,10 +132,10 @@ Object.assign(AbbreviationHelper, {
                 observe(subject, topic, data) {
                     if (topic !== 'nsPref:changed' || self._stopped) return;
                     try {
-                        const libraryWas = self.useLibraryDefinitions;
+                        const papersUsed = () => self.useLibraryDefinitions + ' ' + self.useOtherLibraries, before = papersUsed();
                         self._loadPrefs();
                         // Meanings change for every paper.
-                        if (self.useLibraryDefinitions !== libraryWas) self._redetect();
+                        if (papersUsed() !== before) self._redetect();
                         self._resetHoverTooltips();
                         if (!self._anyTooltipOn()) {
                             self._removeHoverListeners();

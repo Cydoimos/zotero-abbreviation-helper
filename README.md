@@ -118,6 +118,8 @@ the papers you open and offers them for papers that use an abbreviation without
 defining it. Researchers tend to read many papers from one field, where an abbreviation
 usually means the same thing. A meaning from your library is only used when the paper
 mentions what it is about, and never where the paper defines the abbreviation itself.
+Papers in other Zotero libraries, such as group libraries, count too; untick **Also from
+my other libraries** to use only those in the same library as the paper you are reading.
 Turning the setting off stops both remembering and using. **Forget learned definitions**,
 under it, clears what was learned so far; the papers open at that moment are learned from
 again once you have closed and reopened them. What a paper taught goes when you delete it
@@ -132,7 +134,7 @@ the Settings window:
 |---|---|
 | Settings… | Opens the pane above |
 | Scan This PDF and Copy List | Read the PDF in the reader (or, in the library, the selected item's PDF) again and copy the full list to the clipboard |
-| 1 · Meanings | Off, Always or a key; where each meaning comes from; definitions from your other papers |
+| 1 · Meanings | Off, Always or a key; where each meaning comes from; definitions from your other papers and other libraries |
 | 2 · Database Links | Off, Always or a key; links under a meaning; which databases |
 | 3 · Where a Word Is Used | Off or a key; how many uses are listed |
 | Tooltip Appearance | Text size, theme, and how long the pointer rests before a tooltip shows |

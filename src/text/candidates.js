@@ -189,7 +189,8 @@ function splitAbbreviationEntries(block) {
     // or prose and every line of a contents page would be entries ("PCR and
     // blotting"). Between commas, it is enough that most of the list does
     // ("AMED Japan Agency for Medical Research and Development").
-    const fit = (abbr, term) => (alignLongForm(abbr, term, 'start') || { quality: 0 }).quality;
+    // Nothing this long is an entry, and aligning it would take seconds.
+    const fit = (abbr, term) => term.length > 400 ? 0 : (alignLongForm(abbr, term, 'start') || { quality: 0 }).quality;
     const mostlyFit = list => list.filter(e => fit(e.abbr, e.term) >= 1).length * 2 >= list.length ? list : [];
     const spaced = chunk => {
         const c = chunk.replace(/\s+/g, ' ');

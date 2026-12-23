@@ -146,7 +146,7 @@ Object.assign(AbbreviationHelper, {
         const entries = (name, read) => Object.fromEntries(Object.entries(section(name)).map(([sf, value]) => {
             const entry = sf.trim() ? read(value) : null;
             if (entry === null) leftOut.push('"' + sf + '" in "' + name + '" has no meaning in quotes.');
-            return entry === null ? null : [sf, entry];
+            return entry === null ? null : [sf.trim(), entry];
         }).filter(Boolean));
         const meaning = v => (filled(v) ? v : null);
         // A glossary meaning is { term, ambiguity, context }; a plain text counts too.
@@ -163,7 +163,7 @@ Object.assign(AbbreviationHelper, {
             // they are shown even when the paper defines the term differently.
             userDefs: entries('userDefs', meaning),
             // Abbreviations to never display, for suppressing false positives.
-            ignore: section('ignore').filter(Boolean).map(String),
+            ignore: section('ignore').map(sf => String(sf || '').trim()).filter(Boolean),
             // Database lookup links.
             databases: section('databases').filter(d => {
                 if (!d || !filled(d.label)) return false;

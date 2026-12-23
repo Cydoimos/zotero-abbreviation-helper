@@ -70,6 +70,15 @@ check('F: an ordinary bracketed definition is kept', get(near, 'GFP') === 'green
 const ion = H._detectAbbreviations('We loaded the cells with a sodium ion indicator for the Na+ ion (NI) and imaged NI. NI rose.');
 check('F: a plus that is part of a name is not an operator', !!get(ion, 'NI'), JSON.stringify(get(ion, 'NI')));
 
+// G: a page of lists without a line break is read in no time.
+{
+  const page = 'Abbreviations: AB, alpha beta; CD, gamma delta. '.repeat(125);
+  const t0 = process.hrtime.bigint();
+  const lists = H._detectAbbreviations(page);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  check('G: a long line of abbreviation lists does not hold Zotero up', ms < 2000 && get(lists, 'AB') === 'alpha beta', Math.round(ms) + ' ms');
+}
+
 // Case E: nothing in any output may exceed the hard cap.
 const all = [].concat(a, b, c, d);
 const over = all.filter(p => p.term.length > 160);

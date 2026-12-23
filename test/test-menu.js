@@ -76,7 +76,7 @@ function makeEnv(files, prefs) {
     }
   };
   const H = loadPlugin(sb);
-  return { H, FS, P };
+  return { H, FS, P, io, Zotero: sb.Zotero };
 }
 
 /* ---- tree helpers ------------------------------------------------------- */
@@ -198,6 +198,15 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
     && findByLabel(meanings, 'Use definitions from my other papers').getAttribute('disabled') === 'true');
   radiosIn(meanings, 'abbrev-tooltip-mod').find(c => c.label === 'Always').click();
   check('and on again', H.hoverEnabled === true && H.tooltipModifier === 'none');
+  const others = findByLabel(meanings, 'Also from my other libraries, such as group libraries');
+  check('other libraries are used at first', others.getAttribute('checked') === 'true' && others.getAttribute('disabled') === 'false');
+  findByLabel(meanings, 'Use definitions from my other papers').click();
+  check('that choice waits while other papers are not used', others.getAttribute('disabled') === 'true' && H.useOtherLibraries === true);
+  findByLabel(meanings, 'Use definitions from my other papers').click();
+  others.click();
+  check('and can be switched off', others.getAttribute('disabled') === 'false' && H.useOtherLibraries === false
+    && others.getAttribute('checked') === 'false');
+  others.click();
 
   // ---------- 7. the Databases submenu reflects the file, not startup ----------
   // Regression test: it used to be built once, so a database added to the
@@ -297,7 +306,6 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   const ignored = walk(root).find(e => /^Ignored Abbreviations/.test(e.getAttribute('label') || ''));
   check('the count shows in the label', /\(2\)/.test(ignored.getAttribute('label')),
     ignored.getAttribute('label'));
-
   const ignoredPopup = popupOf(ignored);
   ignoredPopup.fire('popupshowing');
   check('entries are listed', labels(ignoredPopup).indexOf('NEB') !== -1);
@@ -310,6 +318,18 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   check('the removed row disappears without reopening',
     labels(ignoredPopup).indexOf('NEB') === -1, labels(ignoredPopup).join(','));
   check('the remaining entry is still listed', labels(ignoredPopup).indexOf('PTEN') !== -1);
+
+  // A change that cannot be saved is told, here as everywhere else.
+  const told = [], write = env.io.writeUTF8;
+  env.Zotero.alert = (w, title, message) => told.push(message);
+  env.io.writeUTF8 = async () => { throw new Error('disk full'); };
+  for (const label of ['PTEN', 'Stop Ignoring All']) {
+    findByLabel(ignoredPopup, label).click();
+    await new Promise(r => setTimeout(r, 10));
+  }
+  env.io.writeUTF8 = write;
+  check('an entry that cannot be taken off the list is reported', told.length === 2 && told.every(m => /Could not save/.test(m))
+    && H._ignoreList().join() === 'PTEN', told.length + ' alerts');
 
   await H._setIgnoreList([]);
   rootPopup.fire('popupshowing', { target: rootPopup });

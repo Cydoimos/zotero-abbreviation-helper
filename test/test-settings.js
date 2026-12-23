@@ -193,8 +193,16 @@ const tick = () => new Promise(r => setTimeout(r, 0));
       && doc.getElementById('abbrev-settings-db-dependent').style.opacity === '0.5');
     const meanings = doc.getElementById('abbrev-settings-hover');
     meanings.checked = false; meanings.fire('command');
-    check('the forget button waits while meanings are off', doc.getElementById('abbrev-settings-library-forget').disabled);
+    const library = doc.getElementById('abbrev-settings-library'), others = doc.getElementById('abbrev-settings-other-libraries');
+    const part = doc.getElementById('abbrev-settings-library-dependent');
+    library.checked = true; library.fire('command');
+    check('an option of an option waits as well, greyed out once', others.disabled && !part.style.opacity);
     meanings.checked = true; meanings.fire('command');
+    check('and comes back with it', !others.disabled && !library.disabled);
+    library.checked = false; library.fire('command');
+    check('other libraries need the definitions from other papers', others.disabled && part.style.opacity === '0.5' && !library.disabled);
+    library.checked = true; library.fire('command');
+    check('nothing learned, nothing to forget', doc.getElementById('abbrev-settings-library-forget').disabled);
   }
 
   // ---------- 4c. tooltip sizes ----------
@@ -387,7 +395,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     hoverEnabled: 'true', tooltipModifier: '"none"',
     databaseLinksEnabled: 'false', databaseLinksModifier: '"shift"',
     databaseLinksOnAbbreviations: 'true',
-    tooltipFontSize: '12', tooltipTheme: '"dark"', hoverDelay: '0', useLibraryDefinitions: 'true',
+    tooltipFontSize: '12', tooltipTheme: '"dark"', hoverDelay: '0', useLibraryDefinitions: 'true', useOtherLibraries: 'true',
     showMeaningSource: 'true', usesEnabled: 'false', usesModifier: '"ctrl"', usesCount: '3'
   };
   const mismatched = Object.entries(codeDefaults)

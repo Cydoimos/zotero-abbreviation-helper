@@ -20,6 +20,7 @@ pref("extensions.abbreviation-helper.hoverDelay", 0);
 pref("extensions.abbreviation-helper.disabledDatabases", "");
 pref("extensions.abbreviation-helper.enabledDatabases", "");
 pref("extensions.abbreviation-helper.useLibraryDefinitions", true);
+pref("extensions.abbreviation-helper.useOtherLibraries", true);
 pref("extensions.abbreviation-helper.showMeaningSource", true);
 pref("extensions.abbreviation-helper.usesEnabled", false);
 pref("extensions.abbreviation-helper.usesModifier", "ctrl");

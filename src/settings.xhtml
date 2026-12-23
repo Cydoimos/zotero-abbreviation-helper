@@ -43,11 +43,15 @@
       <checkbox id="abbrev-settings-library" label="Use definitions from my other papers"
                 preference="extensions.abbreviation-helper.useLibraryDefinitions"
                 data-search-strings-raw="library, other papers, learn"/>
-      <vbox class="abbrev-settings-sub">
+      <vbox class="abbrev-settings-sub" id="abbrev-settings-library-dependent">
         <description class="abbrev-settings-hint">
           For abbreviations a paper uses without defining them. Learned from the
           papers you open, and kept on this computer until you forget them.
         </description>
+        <checkbox id="abbrev-settings-other-libraries"
+                  label="Also from my other libraries, such as group libraries"
+                  preference="extensions.abbreviation-helper.useOtherLibraries"
+                  data-search-strings-raw="group library, groups, my library"/>
       </vbox>
     </vbox>
     <!-- Outside the options above: it also works while meanings are off. -->

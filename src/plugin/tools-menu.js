@@ -141,8 +141,12 @@ Object.assign(AbbreviationHelper, {
                 const popup = submenu(rootPopup, label);
                 popup.parentNode.id = id;
                 const options = [];
+                // An option may need another setting to be on as well (`needs`).
+                const option = (item, needs) => options.push({ item, needs });
                 const sync = () => {
-                    for (const el of options) el.setAttribute('disabled', this[onName] ? 'false' : 'true');
+                    for (const { item, needs } of options) {
+                        item.setAttribute('disabled', this[onName] && (!needs || this[needs]) ? 'false' : 'true');
+                    }
                 };
                 radioGroup(popup, groupName, [{ id: '', label: 'Off' }, ...keys],
                     this[onName] ? this[keyName] : '', (key) => {
@@ -154,29 +158,36 @@ Object.assign(AbbreviationHelper, {
                         sync();
                     });
                 sep(popup);
-                addOptions(popup, options);
+                addOptions(popup, option, sync);
                 sync();
             };
 
             tooltipMenu('abbreviation-helper-meanings', '1 · Meanings', 'hoverEnabled', 'tooltipModifier',
-                'abbrev-tooltip-mod', this._modifierChoices(), (popup, options) => {
-                    options.push(checkbox(popup, 'abbreviation-helper-source',
+                'abbrev-tooltip-mod', this._modifierChoices(), (popup, option, sync) => {
+                    option(checkbox(popup, 'abbreviation-helper-source',
                         'Say where each meaning comes from', this.showMeaningSource, (item) => {
                             this._setOption('showMeaningSource', !this.showMeaningSource);
                             item.setAttribute('checked', this.showMeaningSource ? 'true' : 'false');
                             this._refreshHoverFromLastState(doc);
                         }));
-                    options.push(checkbox(popup, 'abbreviation-helper-library',
+                    option(checkbox(popup, 'abbreviation-helper-library',
                         'Use definitions from my other papers', this.useLibraryDefinitions, (item) => {
                             this._setOption('useLibraryDefinitions', !this.useLibraryDefinitions);
                             item.setAttribute('checked', this.useLibraryDefinitions ? 'true' : 'false');
+                            sync();
                             this._redetect();
                         }));
+                    option(checkbox(popup, 'abbreviation-helper-other-libraries',
+                        'Also from my other libraries, such as group libraries', this.useOtherLibraries, (item) => {
+                            this._setOption('useOtherLibraries', !this.useOtherLibraries);
+                            item.setAttribute('checked', this.useOtherLibraries ? 'true' : 'false');
+                            this._redetect();
+                        }), 'useLibraryDefinitions');
                 });
 
             tooltipMenu('abbreviation-helper-links', '2 · Database Links', 'databaseLinksEnabled',
-                'databaseLinksModifier', 'abbrev-db-mod', this._modifierChoices(), (popup, options) => {
-                    options.push(checkbox(popup, 'abbreviation-helper-db-on-abbr',
+                'databaseLinksModifier', 'abbrev-db-mod', this._modifierChoices(), (popup, option) => {
+                    option(checkbox(popup, 'abbreviation-helper-db-on-abbr',
                         'Also show them under a meaning', this.databaseLinksOnAbbreviations, (item) => {
                             this._setOption('databaseLinksOnAbbreviations', !this.databaseLinksOnAbbreviations);
                             item.setAttribute('checked', this.databaseLinksOnAbbreviations ? 'true' : 'false');
@@ -184,7 +195,7 @@ Object.assign(AbbreviationHelper, {
                         }));
                     const dbPopup = submenu(popup, 'Databases');
                     dbPopup.parentNode.id = 'abbreviation-helper-databases';
-                    options.push(dbPopup.parentNode);
+                    option(dbPopup.parentNode);
                     // Rebuilt on open rather than at startup, so databases added to
                     // the abbreviations file show up as soon as it is reloaded
                     // instead of waiting for a Zotero restart.
@@ -223,13 +234,13 @@ Object.assign(AbbreviationHelper, {
                 });
 
             tooltipMenu('abbreviation-helper-uses', '3 · Where a Word Is Used', 'usesEnabled', 'usesModifier',
-                'abbrev-uses-mod', this._usesModifierChoices(), (popup, options) => {
+                'abbrev-uses-mod', this._usesModifierChoices(), (popup, option) => {
                     header(popup, 'Uses listed');
-                    options.push(...radioGroup(popup, 'abbrev-uses-count',
+                    for (const item of radioGroup(popup, 'abbrev-uses-count',
                         this.USES_COUNTS.map(n => ({ id: n, label: String(n) })), this.usesCount, (n) => {
                             this._setOption('usesCount', n);
                             this._refreshHoverFromLastState(doc);
-                        }));
+                        })) option(item);
                 });
 
             const lookPopup = submenu(rootPopup, 'Tooltip Appearance');
@@ -286,14 +297,14 @@ Object.assign(AbbreviationHelper, {
                     action(ignoredPopup, null, abbr, () => {
                         this._stopIgnoring(abbr)
                             .then(() => buildIgnored())
-                            .catch(e => this.log('Un-ignore failed: ' + e));
+                            .catch(e => this._alertNotSaved(window, e));
                     }, true);
                 }
                 sep(ignoredPopup);
                 action(ignoredPopup, null, 'Stop Ignoring All', () => {
                     this._setIgnoreList([])
                         .then(() => buildIgnored())
-                        .catch(e => this.log('Clear ignore list failed: ' + e));
+                        .catch(e => this._alertNotSaved(window, e));
                 }, true);
             };
             ignoredPopup.addEventListener('popupshowing', buildIgnored);
@@ -396,8 +407,7 @@ Object.assign(AbbreviationHelper, {
         try {
             await this._ignoreAbbreviation(abbr);
         } catch (e) {
-            this.log('Could not add to the ignore list: ' + e);
-            Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage(e));
+            this._alertNotSaved(window, e);
             return;
         }
         Zotero.alert(window, 'Abbreviation Helper', '\u201c' + abbr + '\u201d will no longer be shown.');

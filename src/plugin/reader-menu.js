@@ -60,8 +60,8 @@ Object.assign(AbbreviationHelper, {
         if (entry && entry.abbr) {
             // The meaning of the short form itself: over "anti-EV" the tooltip
             // says "anti–extracellular vesicle", which is not what EV means.
-            const own = this.activeHoverMap.get(entry.abbr) || entry;
-            const { meaning } = this._meaningAndOrigin(own.term, own.certainty);
+            const itself = this.activeHoverMap.get(entry.abbr) || entry;
+            const { meaning } = this._meaningAndOrigin(itself.term, itself.certainty);
             this._contextAbbr = { abbr: entry.abbr, meaning, at: Date.now(), reader: this._docReader.get(doc) };
         }
         // The menu covers the tooltip; it would otherwise linger under it.
@@ -110,17 +110,17 @@ Object.assign(AbbreviationHelper, {
     async _editFromReader(abbr, meaning, window) {
         // An own definition may be under the other number ("EVs" for "EV"):
         // that one is changed, not a second one added. The last one counts.
-        const own = Object.keys(this._userDefinitions()).filter(key => sameShortForm(key, abbr));
+        const mine = Object.keys(this._userDefinitions()).filter(key => sameShortForm(key, abbr));
         const field = { value: meaning };
         const ok = Services.prompt.prompt(window, 'Abbreviation Helper',
             'What does \u201c' + abbr + '\u201d mean? Your meaning is used in every paper.'
-            + (own.length ? ' Leave it empty to go back to the meaning found for each paper.' : ''),
+            + (mine.length ? ' Leave it empty to go back to the meaning found for each paper.' : ''),
             field, null, {});
         const entered = String(field.value || '').trim();
         if (!ok || entered === meaning) return;
         try {
-            if (entered) await this._setUserDefinition(own.length ? own[own.length - 1] : abbr, entered);
-            else for (const key of own) await this._removeUserDefinition(key);
+            if (entered) await this._setUserDefinition(mine.length ? mine[mine.length - 1] : abbr, entered);
+            else for (const key of mine) await this._removeUserDefinition(key);
         } catch (e) {
             this._alertNotSaved(window, e);
         }
@@ -132,10 +132,5 @@ Object.assign(AbbreviationHelper, {
         } catch (e) {
             this._alertNotSaved(window, e);
         }
-    },
-
-    _alertNotSaved(window, error) {
-        this.log('Could not save the change: ' + error);
-        try { Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage(error)); } catch (e) {}
     }
 });

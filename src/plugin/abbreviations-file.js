@@ -169,6 +169,12 @@ Object.assign(AbbreviationHelper, {
             : 'Could not save the change; your abbreviations file is as it was. See the Zotero log for details.';
     },
 
+    /** Tell the user that a change made in a menu was not saved. */
+    _alertNotSaved(window, error) {
+        this.log('Could not save the change: ' + error);
+        try { Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage(error)); } catch (e) {}
+    },
+
     /**
      * Open the user dictionary so it can be edited. Reveals it in the OS file
      * manager (most reliable for choosing an editor); falls back to launching
@@ -231,7 +237,8 @@ Object.assign(AbbreviationHelper, {
      * own list, so entries shipped with the plugin are never copied into it.
      */
     async _stopIgnoring(abbr) {
-        await this._editUserConfig('ignore', list => (list.includes(abbr) ? list.filter(x => x !== abbr) : null));
+        const is = sf => String(sf).trim() === abbr;        // as typed by hand
+        await this._editUserConfig('ignore', list => (list.some(is) ? list.filter(sf => !is(sf)) : null));
         await this._reloadDictionaries(null);
     },
 
@@ -255,10 +262,8 @@ Object.assign(AbbreviationHelper, {
 
     async _removeUserDefinition(abbr) {
         const removed = await this._editUserConfig('userDefs', defs => {
-            if (!Object.hasOwn(defs, abbr)) return null;
-            const rest = Object.assign({}, defs);
-            delete rest[abbr];
-            return rest;
+            const kept = Object.entries(defs).filter(([sf]) => sf.trim() !== abbr);
+            return kept.length < Object.keys(defs).length ? Object.fromEntries(kept) : null;
         });
         if (removed) await this._reloadDictionaries(null);
         return removed;

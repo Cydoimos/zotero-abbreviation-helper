@@ -219,6 +219,27 @@ const settle = () => wait(30);
     quiet(z);
   }
 
+  // ---------- other Zotero libraries ----------
+  {
+    // Papers 2 and 3 are in a group library, 4 in the same one as paper 1.
+    const z = makeZotero({ papers: { 1: PLAYING, 2: TUNING, 3: TUNING, 4: TUNING } });
+    z.items[2].libraryID = z.items[3].libraryID = 7;
+    const H = await z.start();
+    H.dictionaries.pubmed = null;
+    const read = async id => { const r = z.open(id); z.show(r); await H._autoScanActiveReader(); return r; };
+    await read(2); await read(3);
+    const a = await read(1);
+    check('a definition from another library is used at first', /2 other papers/.test(await z.point(a, 'TRX')), a.page.tooltip);
+    H.useOtherLibraries = false; await H._redetect();
+    check('not once that is switched off', !(await z.point(a, 'TRX')), a.page.tooltip);
+    await read(4); z.show(a); await H._autoScanActiveReader();
+    check('but one from the same library is', /From another paper/.test(await z.point(a, 'TRX')), a.page.tooltip);
+    check('everything learned is kept', H._libraryPaperCount() === 3);
+    H.useOtherLibraries = true; await H._redetect();
+    check('and used when it is switched on again', /3 other papers/.test(await z.point(a, 'TRX')), a.page.tooltip);
+    quiet(z);
+  }
+
   // ---------- forgetting ----------
   {
     const z = makeZotero({ papers: { 1: TUNING } });
@@ -233,8 +254,9 @@ const settle = () => wait(30);
     H.cache.clear(); H._setActiveHoverPairs(null, []); await H._autoScanActiveReader();
     check('and is not learned from when its meanings are looked for again', H._libraryPaperCount() === 0);
     z.close(a); z.show(null); await H._autoScanActiveReader();
-    a = z.open(1); H.cache.clear(); H._setActiveHoverPairs(null, []); z.show(a); await H._autoScanActiveReader();
+    a = z.open(1); z.show(a); await H._autoScanActiveReader();
     check('opened again later, it is learned from again', H._libraryPaperCount() === 1);
+    check('and still explained', /xylophone/.test(await z.point(a, 'TRX')), a.page.tooltip);
     await H._flushLibrary();
     z.stop.remove = new Error('locked');
     let failed = false;

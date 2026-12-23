@@ -17,7 +17,8 @@ Object.assign(AbbreviationHelper, {
     // the file, and settled once that has been read.
     libraryStore: { items: {} },
     _libraryReady: null,
-    // The same by short form, worked out when first needed (see _libraryDefinitions).
+    // The same by short form, worked out when first needed (see _indexOfLibrary):
+    // { library, index }, for one of Zotero's libraries or, with null, for all.
     _libraryIndex: null,
     // Grows with every change to the learned definitions.
     _learnedState: 0,
@@ -51,6 +52,11 @@ Object.assign(AbbreviationHelper, {
         return parts.length === 3 ? parts[0] + '/' + parts[1] : String(key || '');
     },
 
+    /** The Zotero library (My Library, a group) a store key belongs to. */
+    _libraryOfKey(key) {
+        return String(key || '').split('/')[0];
+    },
+
     _startLibrary() {
         this._libraryReady = this._loadLibrary();
     },
@@ -73,31 +79,40 @@ Object.assign(AbbreviationHelper, {
     },
 
     /**
+     * What the papers of one library define, or those of all (null):
+     * short form -> spelling-independent meaning -> { term, papers }.
+     */
+    _indexOfLibrary(library) {
+        if (this._libraryIndex && this._libraryIndex.library === library) return this._libraryIndex.index;
+        const index = new Map();
+        for (const [key, defs] of Object.entries(this.libraryStore.items || {})) {
+            if (library !== null && this._libraryOfKey(key) !== library) continue;
+            const paper = this._paperOfKey(key);
+            for (const [abbr, term] of Object.entries(defs || {})) {
+                if (typeof term !== 'string') continue;
+                const sf = singularShortForm(abbr) || abbr;
+                const id = flatten(term).replace(/s$/, '');
+                if (!index.has(sf)) index.set(sf, new Map());
+                const byMeaning = index.get(sf);
+                if (!byMeaning.has(id)) byMeaning.set(id, { term, papers: new Set() });
+                byMeaning.get(id).papers.add(paper);
+            }
+        }
+        this._libraryIndex = { library, index };
+        return index;
+    },
+
+    /**
      * Meanings the user's other papers define, as detectAbbreviations()
      * expects them: short form -> [{ term, papers }], counting papers rather
-     * than PDFs and leaving out the paper `exceptKey` belongs to.
+     * than PDFs and leaving out the paper `exceptKey` belongs to. Papers in
+     * other Zotero libraries than that one count too, unless switched off.
      */
     _libraryDefinitions(exceptKey) {
-        if (!this._libraryIndex) {
-            // short form -> spelling-independent meaning -> { term, papers }
-            const index = new Map();
-            for (const [key, defs] of Object.entries(this.libraryStore.items || {})) {
-                const paper = this._paperOfKey(key);
-                for (const [abbr, term] of Object.entries(defs || {})) {
-                    if (typeof term !== 'string') continue;
-                    const sf = singularShortForm(abbr) || abbr;
-                    const id = flatten(term).replace(/s$/, '');
-                    if (!index.has(sf)) index.set(sf, new Map());
-                    const byMeaning = index.get(sf);
-                    if (!byMeaning.has(id)) byMeaning.set(id, { term, papers: new Set() });
-                    byMeaning.get(id).papers.add(paper);
-                }
-            }
-            this._libraryIndex = index;
-        }
         const thisPaper = this._paperOfKey(exceptKey);
+        const index = this._indexOfLibrary(this.useOtherLibraries ? null : this._libraryOfKey(exceptKey));
         const out = {};
-        for (const [sf, byMeaning] of this._libraryIndex) {
+        for (const [sf, byMeaning] of index) {
             const options = [];
             for (const m of byMeaning.values()) {
                 const papers = m.papers.size - (m.papers.has(thisPaper) ? 1 : 0);
@@ -174,7 +189,14 @@ Object.assign(AbbreviationHelper, {
     _learnAgainOnceClosed() {
         if (!this._notLearnedFrom.size) return;
         const open = this._openItemIDs();
-        for (const id of [...this._notLearnedFrom]) if (!open.has(id)) this._notLearnedFrom.delete(id);
+        for (const id of [...this._notLearnedFrom]) {
+            if (open.has(id)) continue;
+            this._notLearnedFrom.delete(id);
+            // What is kept of it was found without learning from it. Dropped, it
+            // is read, and learned from, when it is opened again.
+            this._dropPaper(id);
+            if (this.activeHoverItemID === id) this._setActiveHoverPairs(null, []);
+        }
     },
 
     /**

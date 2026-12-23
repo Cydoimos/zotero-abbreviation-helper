@@ -99,6 +99,15 @@ const failure = promise => promise.then(() => null, e => e);
     check('and stays in the file', onDisk(z).userDefs.AB === 5);
   }
 
+  {
+    const z = withFile({ ignore: ['NEB ', ' PBS'], userDefs: { 'EV ': 'my vesicle', GFP: 'green' } });
+    const H = await z.start();
+    const listed = H._detectAbbreviations('NEB, PBS and EV. NEB, PBS and EV.').map(p => p.abbr + '=' + p.term).join();
+    check('spaces around an entry typed by hand do not matter', listed === 'EV=my vesicle', listed);
+    await H._stopIgnoring('NEB'); await H._removeUserDefinition('EV');
+    check('and it can be removed', onDisk(z).ignore.join() === ' PBS' && Object.keys(onDisk(z).userDefs).join() === 'GFP');
+  }
+
   // ---------- databases ----------
   {
     const z = withFile({ databases: [
