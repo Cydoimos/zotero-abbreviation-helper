@@ -120,6 +120,80 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     check('a slashed abbreviation of its own stays whole', word(24) === 'LC-MS/MS', word(24));
   }
 
+  // ---------- compounds and special signs ----------
+  {
+    const D = (abbr, term, certainty) => ({ abbr, term, certainty: certainty || 'defined' });
+    const dictionaries = H.dictionaries;
+    H.dictionaries = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
+    H._setActiveHoverPairs(1, [D('PDAC', 'pancreatic ductal adenocarcinoma'), D('PD', "Parkinson's disease"),
+      D('CT', 'computed tomography'), D('ER', 'endoplasmic reticulum'), D('RT', 'room temperature'), D('NP', 'nanoparticle'),
+      D('EGFR', 'epidermal growth factor receptor'), D('TKI', 'tyrosine kinase inhibitor'), D('IL', 'interleukin'),
+      D('µTAS', 'micro total analysis system'), D('AP', 'action potential', 'common'), D('MDA', 'malondialdehyde'),
+      D('Pol II', 'RNA polymerase II'), D("3'UTR", "3' untranslated region"), D('H&E', 'hematoxylin and eosin')]);
+    const shown = w => { const r = H._lookupHover(w); return r ? (r.part || w) + ': ' + r.term : ''; };
+    const PDAC = 'PDAC: pancreatic ductal adenocarcinoma';
+    for (const w of ['PDAC-looking', 'pre-PDAC', 'PDAC-like', 'PDAC\u2010looking', 'PDAC\u2011looking', 'PDAC\u2012looking',
+      'PDAC\u2013stroma', 'PDAC\u2014a', 'PDAC\u2212looking', 'non-PDAC-like', 'PDAC.12', 'KRAS/PDAC-type']) {
+      check('"' + w + '" is explained by PDAC, and says so', shown(w) === PDAC, shown(w));
+    }
+    check('a known ending is still worked into the meaning, with any hyphen',
+      shown('PDAC\u2010derived') === 'PDAC\u2010derived: derived from pancreatic ductal adenocarcinoma', shown('PDAC\u2010derived'));
+    check('both kinds of \u00b5 are the same letter', /micro total/.test(shown('\u03bcTAS')) && /micro total/.test(shown('\u00b5TAS-based')));
+    for (const w of ['PD-1', 'anti-PD-1-treated', 'PD\u20101', 'CT-26', 'ER-\u03b1', 'RT-PCR', 'MDA-MB-231', 'AP-7', 'CT-12345',
+      'https://example.org/PDAC-looking']) {
+      check('"' + w + '" is a name of its own', shown(w) === '', shown(w));
+    }
+    check('numbered samples of the paper\'s own abbreviation are explained', shown('NP-10') === 'NP: nanoparticle', shown('NP-10'));
+    check('a number that fits the meaning keeps it', shown('IL-6') === 'IL: interleukin', shown('IL-6'));
+
+    // Read from the page: which of several, and where it is drawn.
+    const at = (text, offset) => {
+      const node = { nodeType: 3, nodeValue: text };
+      const word = H._wordAtPoint({
+        caretPositionFromPoint: () => ({ offsetNode: node, offset }),
+        createRange: () => {
+          const r = {};
+          return { setStart(n, o) { r.a = o; }, setEnd(n, o) { r.b = o; },
+            getClientRects: () => [{ left: r.a * 10, right: r.b * 10, top: 0, bottom: 20 }] };
+        }
+      }, offset * 10, 10);
+      return word + ' ' + (H._wordBox ? H._wordBox.left / 10 + '-' + H._wordBox.right / 10 : '');
+    };
+    check('hovering EGFR in "EGFR-TKI" gives EGFR', at('an EGFR-TKI was', 4) === 'EGFR 3-7', at('an EGFR-TKI was', 4));
+    check('and hovering TKI gives TKI', at('an EGFR-TKI was', 9) === 'TKI 8-11', at('an EGFR-TKI was', 9));
+    check('a compound with one short form stays one word', at('a PDAC-looking cell', 10) === 'PDAC-looking 2-14', at('a PDAC-looking cell', 10));
+    for (const [text, offset, key] of [['by Pol II here', 4, 'Pol II'], ['by Pol II here', 8, 'Pol II'],
+      ['by Pol II-dependent', 14, 'Pol II'], ["the 3'UTR of", 4, "3'UTR"], ['the 3\u2032UTR of', 7, "3'UTR"], ['an H&E stain', 3, 'H&E'], ['an H&E stain', 6, 'H&E']]) {
+      const got = at(text, offset);
+      check('"' + key + '" is read as one in "' + text + '" at ' + offset, got.startsWith(key + ' '), got);
+    }
+    check('the words around them are read as usual', at('by Pol II here', 11) === 'here 10-14' && at('an H&E stain', 9) === 'stain 7-12',
+      at('by Pol II here', 11) + ' / ' + at('an H&E stain', 9));
+
+    // The tooltip names the part, so the meaning is not taken for the whole word's.
+    const doc = makeDoc();
+    H.databaseLinksEnabled = false;
+    H._wordAtPoint = () => 'PDAC-looking';
+    H._onReaderMouseMove(doc, { clientX: 50, clientY: 50, target: null });
+    const line = tip(doc) && tip(doc).childNodes[0].textContent;
+    check('the tooltip over "PDAC-looking" is about PDAC', line === 'PDAC \u2014 pancreatic ductal adenocarcinoma', line);
+    H._wordAtPoint = realWordAtPoint;
+
+    const searched = w => { const t = H._cleanDatabaseLookupToken(w, 80); return H._isPlausibleDatabaseLookupToken(t) ? t : null; };
+    for (const [w, symbol] of [['TP53-mutant', 'TP53'], ['EGFR\u2010looking', 'EGFR'], ['phospho-ERK', 'ERK'], ['EGFR-derived', 'EGFR'],
+      ['TNF-alpha', null], ['Inositol-3-phosphate', 'Inositol-3-phosphate'], ['IL-6', 'IL-6'], ['MMP-9', 'MMP-9'], ['well-known', null], ['A549', 'A549']]) {
+      check('database links for "' + w + '": ' + symbol, searched(w) === symbol, String(searched(w)));
+    }
+    H.dictionaries = dictionaries;
+
+    check('"H&E" is found with its definition', detect('Sections were stained with hematoxylin and eosin (H&E). H&E staining was read.')
+      .some(p => p.abbr === 'H&E' && p.term === 'hematoxylin and eosin'));
+    check('"U&U" in a formula or a name is not', !detect('The value a&b was read. Smith&Jones wrote it (Smith&Jones).').length);
+    const bp = detect('We placed a 7-base pair (bp) stem. The bp count rose. PDK1 bound. Abbreviations: PDK1 = = pyruvate dehydrogenase kinase 1; EV = extracellular vesicle.');
+    check('an amount before a unit is not part of its meaning', (bp.find(p => p.abbr === 'bp') || {}).term === 'base pair', JSON.stringify(bp));
+    check('a stray sign is not part of a meaning', (bp.find(p => p.abbr === 'PDK1') || {}).term === 'pyruvate dehydrogenase kinase 1', JSON.stringify(bp));
+  }
+
   // ---------- definitions from other papers ----------
   {
     const env = makeEnv({});

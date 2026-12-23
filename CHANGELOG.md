@@ -20,6 +20,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   along, stop where the word ended, and hang there before disappearing.
 
 ### Fixed
+- **Abbreviations inside compounds are explained**: "PDAC-looking",
+  "pre-PDAC", "dCas9-KRAB". The tooltip names the abbreviation it explains,
+  and in "EGFR-TKI" it is the one under the pointer. Names such as "PD-1" or
+  "CT-26" are left alone where the paper uses PD or CT for something else.
+  Database links find the symbol in "TP53-mutant" the same way.
+- **Special signs**: every kind of hyphen and minus sign counts as a hyphen,
+  and hovering now works on abbreviations with a space, a prime or an
+  ampersand ("Pol II", "3′UTR", "H&E").
+- A meaning no longer starts with a stray sign or an amount ("4%
+  paraformaldehyde", "7-base pair").
 - Brackets in equations, such as "P(AB)" or "E(HOMO)", are no longer taken
   for definitions. (By @lnatero in #5.)
 
