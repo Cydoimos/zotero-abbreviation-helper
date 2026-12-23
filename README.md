@@ -193,6 +193,9 @@ abbreviations:
 - table and figure keys: "SF = long form" and "SF, long form; SF, long form";
 - author-written "Abbreviations" lists (comma-, colon-, space- and line-delimited).
 
+Brackets that belong to an equation are skipped: one glued to a variable, which holds its
+argument or subscript ("P(AB)", "E(HOMO)"), and one right after an operator ("1 + s (DFE)").
+
 Before that, reference-list lines are dropped one by one, so Methods sections placed
 after the references are still read. Running page headers and footers are removed too,
 so a definition split across two pages is still found.
