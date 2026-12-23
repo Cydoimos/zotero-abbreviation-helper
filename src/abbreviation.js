@@ -16,9 +16,11 @@
  *   1. Detection           detectAbbreviations() and its helpers: pure
  *                          functions with no dependency on Zotero or on
  *                          plugin state, built once at load time.
- *   2. Where a word is     findUses() and its helpers, pure as well.
+ *   2. Names to look up    symbolIn() and moleculeNameAt(): what in or around a
+ *      in databases        word is worth a database search. Pure as well.
+ *   3. Where a word is     findUses() and its helpers, also pure.
  *      used
- *   3. AbbreviationHelper  Everything stateful, grouped into sections:
+ *   4. AbbreviationHelper  Everything stateful, grouped into sections:
  *                            - preference pane and preferences
  *                            - dictionaries (bundled + user-editable)
  *                            - Zotero UI (Tools menu)
@@ -1314,6 +1316,128 @@ function flatten(s) { return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,
 function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /* ============================================================================
+ * Names to look up in databases
+ *
+ * Which words are worth a database search, judged by how they are written.
+ * Nothing here claims that a word is a gene, a protein or a cell line.
+ * ========================================================================== */
+
+// Everyday words in -ase; any other word in -ase is an enzyme.
+var NOT_ENZYMES = new Set(['base', 'database', 'nucleobase', 'case', 'phrase', 'disease', 'release',
+    'lease', 'increase', 'decrease', 'crease', 'grease', 'cease', 'ease', 'erase', 'please', 'purchase',
+    'chase', 'vase']);
+
+/** "kinase", "Helicases", "GTPase"; not "disease" or "metaphase". */
+function isEnzyme(word) {
+    const singular = String(word).toLowerCase().replace(/s$/, '');
+    return /\p{Ll}ases?$/u.test(word) && !/phase$/.test(singular) && !NOT_ENZYMES.has(singular);
+}
+
+// Names with an ordinary word in them that belongs to the name: a protein
+// named by a letter (E-cadherin, β-catenin, γ-secretase; not α-chain or
+// G-protein), and a chemical with a numbered position (glucose-6-phosphate).
+var LETTER_PROTEIN = /^(?:\p{Lu}|[\u03b1-\u03c9])-(\p{Ll}*(?:[^a]in|ase))$/u;
+var NUMBERED_CHEMICAL = /^\p{L}+(?:-\d+-\p{Ll}{3,})*-\d+-\p{Ll}*(?:ate|yl|ol|ide|ine)$/u;
+function isWordyName(word) {
+    const protein = LETTER_PROTEIN.exec(word);
+    if (protein) return protein[1] !== 'protein' && (!/ase$/.test(protein[1]) || isEnzyme(protein[1]));
+    return NUMBERED_CHEMICAL.test(word);
+}
+
+// Never a symbol, although some look like one. Title case is among them: Akt
+// and Wnt are written just like Wang and Biol.
+var NOT_SYMBOLS = [
+    /^(?:Mc)?\p{Lu}?[a-z\u00df-\u024f]{2,}(?:-\p{Lu}?[a-z\u00df-\u024f]{2,})*$/u,     // Methods, Gyrd-Hansen, McGuire
+    /^\p{L}-[a-z]+$/u,                     // T-cell, X-ray
+    /^\d[^\p{Lu}]*$/u,                     // 96-well, 100nm
+    /^\d+\p{Lu}[a-z]{2,}/u,                // 1Department, an affiliation
+    /^v[\d.]+$/i                           // v2.3
+];
+// Codes, which may have more digits than the detector allows a short form: a
+// cell line (H1299, RAW264.7), an accession (Q15118), a compound (GDC-0941).
+var CODE = /^\p{Lu}+(?:[\p{Lu}\d]*\d(?:\.\d+)?|-\d+)$/u;
+
+/**
+ * Is a word written like a symbol: like anything the detector would take for a
+ * short form (p53, mTOR, NF-κB, IL-6), like a code, or is it a wordy name?
+ */
+function looksLikeSymbol(word) {
+    const length = (word.match(/[\p{L}\p{N}]/gu) || []).length;
+    if (length < 3 || /[^\p{L}\p{M}\p{N}.-]|\.(?!\d)/u.test(word)) return false;
+    if (isWordyName(word)) return true;
+    if (NOT_SYMBOLS.some(re => re.test(word)) || UNITS.has(word.replace(/^[\d.]+-?/, ''))) return false;
+    return looksLikeShortForm(word) || (word.length <= 20 && CODE.test(word));
+}
+
+/**
+ * The symbol to search for in a word: EGFR in "anti-EGFR", "EGFR-mutant" and
+ * "EGFRs". Ordinary words at either end are left out for as long as a symbol
+ * remains, so E-cadherin, Caspase-3 and TNF-alpha stay whole. '' when there is
+ * no symbol in the word.
+ */
+function symbolIn(word) {
+    const pieces = plainSigns(word).split('-').filter(Boolean);
+    const isGreek = piece => Object.values(GREEK_NAMES).includes(piece.toLowerCase());
+    const isEnding = piece => /^(?:\p{Ll}{3,}|\p{Lu}\p{Ll}{3,})$/u.test(piece) && !isGreek(piece);
+    const isPrefix = piece => /^(?:\p{Ll}{3,}|Anti|Non)$/u.test(piece) && !isGreek(piece);
+    const isSymbol = list => looksLikeSymbol(list.join('-'));
+    const isWhole = () => pieces.length < 2 || isWordyName(pieces.join('-'));
+    while (!isWhole() && isEnding(pieces[pieces.length - 1]) && isSymbol(pieces.slice(0, -1))) pieces.pop();
+    while (!isWhole() && isPrefix(pieces[0]) && isSymbol(pieces.slice(1))) pieces.shift();
+    const symbol = pieces.join('-');
+    return looksLikeSymbol(symbol) ? symbol.replace(/([\p{Lu}\d])s$/u, '$1') : '';
+}
+
+/**
+ * The names of several words in a text that say more than their symbol, each
+ * { name, start, end }: a molecule named after what it works on, as in "RNA
+ * polymerase", "HMG-CoA reductase" or "AMP-activated protein kinase". Only an
+ * enzyme, receptor or transporter ends one, and at most two words stand
+ * between. In "JNK pathway" or "EGR1 protein" the symbol alone is the better
+ * search.
+ */
+function moleculeNames(text) {
+    const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+    const word = i => words[i][0], end = i => words[i].index + word(i).length;
+    const isSpace = /^\s$/, isJoint = new RegExp('^[\\s' + HYPHENS + ']$');
+    const before = i => i < words.length ? text.slice(end(i - 1), words[i].index) : '';
+    const isHead = i => isEnzyme(word(i)) || /^(?:receptor|transporter)s?$/i.test(word(i));
+    const isSymbol = i => /\p{Lu}/u.test(word(i)) && !/^\p{Lu}\p{Ll}+$/u.test(word(i)) && looksLikeShortForm(word(i));
+    const isBetween = i => !isHead(i) && !FUNCTION_WORDS.has(word(i).toLowerCase());
+
+    const names = [];
+    for (let i = 0; i < words.length; i++) {
+        if (!isSymbol(i)) continue;
+        let last = i + 1;
+        while (last <= i + 2 && isJoint.test(before(last)) && isBetween(last)) last++;
+        if (!isJoint.test(before(last)) || !isHead(last)) continue;
+        // "PDK1 suppresses AKT kinase": the name starts at the later symbol.
+        if (last === i + 3 && isSpace.test(before(i + 1)) && !isSymbol(i + 1) && isSymbol(i + 2)) i += 2;
+        while (isJoint.test(before(last + 1)) && isHead(last + 1)) last++;           // MAP kinase kinase
+        const start = words[i].index;
+        const name = plainSigns(text.slice(start, end(last))).replace(/\s/g, ' ').replace(/s$/, '');
+        names.push({ name, start, end: end(last) });
+        i = last;
+    }
+    return names;
+}
+
+/** The name of several words that a place in a text belongs to, or ''. */
+function moleculeNameAt(text, at) {
+    const found = moleculeNames(text).find(({ start, end }) => at >= start && at <= end);
+    return found ? found.name : '';
+}
+
+/** How often each word written in one case is used in a text: "cells", "CELLS". */
+function countWords(text) {
+    const counts = new Map();
+    for (const [word] of String(text).matchAll(/(?<![\p{L}\p{N}])(?:\p{Ll}+|\p{Lu}+)(?![\p{L}\p{N}])/gu)) {
+        counts.set(word, (counts.get(word) || 0) + 1);
+    }
+    return counts;
+}
+
+/* ============================================================================
  * Where a word is used
  *
  * For tooltip 3, "where a word is used": the first uses of a word in a
@@ -1474,6 +1598,12 @@ var AbbreviationHelper = {
     // The short forms in it that hold a space or a sign (see _findSignedForms).
     _signedForms: [],
     activeHoverItemID: null,
+    // Where the word under the pointer is drawn, and where the pointer is in
+    // the text around it, { text, at } (see _wordAtPoint).
+    _wordBox: null,
+    _wordPlace: null,
+    // { itemID, counts }: how often the paper uses each word (see _wordCounts).
+    _countedWords: null,
     hoverHideTimer: null,
     hoverPinnedDoc: null,
     // Whether the open tooltip has choices (database links, uses). Such a
@@ -3638,7 +3768,7 @@ var AbbreviationHelper = {
             return;
         }
 
-        this.lastHoverState = { doc, x, y, token, box, dbToken: undefined, target };
+        this.lastHoverState = { doc, x, y, token, box, target, place: this._wordPlace };
         this._renderHoverFromState(this.lastHoverState);
     },
 
@@ -3811,14 +3941,14 @@ var AbbreviationHelper = {
         const meaning = meaningOn ? entry : null;
         const usesWord = entry ? entry.abbr : this._trimToken(token);
 
-        // The multi-word database phrase is only worked out when links may
-        // actually be shown, then remembered for this word.
+        // The name around the word ("RNA polymerase") is only worked out when
+        // links may actually be shown, then remembered for this word.
         let links = null;
         if (linksOn && (!meaning || this.databaseLinksOnAbbreviations)) {
-            if (state.dbToken === undefined) {
-                state.dbToken = this._databaseLookupCandidateAtPoint(state.target, token) || token;
+            if (state.moleculeName === undefined) {
+                state.moleculeName = state.place ? moleculeNameAt(state.place.text, state.place.at) : '';
             }
-            links = this._lookupDatabaseLinks(state.dbToken || token);
+            links = this._lookupDatabaseLinks(token, state.moleculeName);
         }
         const uses = usesOn ? this._usesOf(usesWord, state) : null;
 
@@ -3833,7 +3963,7 @@ var AbbreviationHelper = {
         this._showTooltip(doc, state.x, state.y, {
             word: meaning ? meaning.part || this._trimToken(token) : links ? links.symbol : usesWord,
             meaning: meaning && { term: meaning.term, certainty: meaning.certainty },
-            links: links && links.groups,
+            links: links && links.groups, linksFor: links && links.symbol,
             uses, usesWord
         }, state.box);
         this._renderedSig = this._hoverSignature(token);
@@ -3846,123 +3976,6 @@ var AbbreviationHelper = {
         } else if (docHint) {
             this._hideHoverTooltip(docHint);
         }
-    },
-
-    /**
-     * Broad database lookup token support for hover-time links.
-     *
-     * This is intentionally a lookup layer, not an entity resolver.  It does
-     * not assert that a token is a gene, protein, or cell line; it only decides
-     * whether the token is useful enough to offer database-search shortcuts.
-     * Because the user already chooses the database with number shortcuts, this
-     * layer can be more permissive than the abbreviation detector while still
-     * avoiding obvious PDF/navigation noise.
-     */
-    _databaseLookupCandidateAtPoint(target, baseToken) {
-        // Multi-word database lookup phrases are handled by a generic
-        // biomedical-name rule. This is lookup-only: it does not create new
-        // abbreviation definitions and it does not assert that the phrase is a
-        // resolved gene/protein. The rule deliberately requires both:
-        //   1. a compact biochemical / gene-like anchor, and
-        //   2. a biological head noun.
-        // That keeps ordinary title-case prose from becoming database links.
-        try {
-            if (!target || !baseToken) return '';
-            let el = target.nodeType === 1 ? target : target.parentElement;
-            if (!el) return '';
-            if (el.closest) {
-                el = el.closest('.textLayer span, .textLayer div, span, div') || el;
-            }
-            const text = String(el.textContent || '').replace(/[\u2011\u2013\u2014]/g, '-');
-            if (!text || text.length > 600) return '';
-            const cleanBase = this._cleanDatabaseLookupToken(baseToken, 64);
-            if (!cleanBase) return '';
-
-            const re = this._dbPhraseRegex();
-            re.lastIndex = 0;
-            let m;
-            while ((m = re.exec(text))) {
-                const phrase = String(m[0] || '').replace(/\s+/g, ' ').trim();
-                if (!this._isPlausibleBiomoleculeLookupPhrase(phrase)) continue;
-                const parts = phrase.split(/[\s\-]+/).filter(Boolean);
-                if (parts.some(p => p === cleanBase || p.replace(/[.,;:]+$/,'') === cleanBase)) return phrase;
-            }
-        } catch (e) {}
-        return '';
-    },
-
-    /**
-     * The multi-word lookup phrase pattern, built once.
-     *
-     * Keep phrase lookup narrow.  The previous version allowed normal
-     * lowercase words before and after the biological phrase, so hovering
-     * near "HMG CoA synthase" could produce "enzyme HMG CoA synthase
-     * in the".  Here the phrase must start with a code-like/biochemical
-     * anchor and end at a biological head noun.  This catches terms such
-     * as "HMG CoA synthase" without swallowing surrounding prose.
-     *
-     * It has the g flag, so callers reset lastIndex before using it.
-     */
-    _dbPhraseRegex() {
-        if (!this._dbPhraseRe) {
-            const bioHeadNouns = this._bioLookupHeadNouns().join('|');
-            const anchorWord = '(?:[A-Z]{2,10}|[A-Z]+\\d+[A-Za-z0-9]*|[A-Z][a-z]{1,4}[A-Z][A-Za-z0-9]{0,8}|[A-Z]{1,4}[αβγδκ][A-Za-z0-9-]*|[αβγδκ][A-Za-z0-9-]*|CoA|NADH?|NADPH?|FADH?|ATP|ADP|AMP|GTP|GDP|cAMP|cGMP)';
-            const midWord = '(?:' + anchorWord + '|[A-Z][a-z]{1,20}|[a-z]{2,20})';
-            this._dbPhraseRe = new RegExp('\\b' + anchorWord + '(?:[ \\-]+(?:' + midWord + ')){0,4}[ \\-]+(?:' + bioHeadNouns + ')\\b', 'g');
-        }
-        return this._dbPhraseRe;
-    },
-
-    /** Whole-word match for a biological head noun, built once. */
-    _bioNounRegex() {
-        if (!this._bioNounRe) {
-            this._bioNounRe = new RegExp('^(?:' + this._bioLookupHeadNouns().join('|') + ')$', 'i');
-        }
-        return this._bioNounRe;
-    },
-
-    _bioLookupHeadNouns() {
-        return [
-            'synthase','reductase','kinase','phosphatase','transferase','dehydrogenase',
-            'hydrogenase','oxidase','oxygenase','peroxidase','hydrolase','ligase',
-            'isomerase','carboxylase','decarboxylase','polymerase','protease','peptidase',
-            'nuclease','endonuclease','exonuclease','methylase','demethylase','acetylase',
-            'deacetylase','receptor','transporter','channel','pump','protein','factor',
-            'enzyme','subunit','complex','pathway','domain','motif','isoform','homolog',
-            'ortholog','paralog','transcript','gene','oncogene','antigen','cytokine',
-            'chemokine','integrin','cadherin','selectin','lectin','globulin','collagen'
-        ];
-    },
-
-    _isPlausibleBiomoleculeLookupPhrase(phrase) {
-        if (!phrase) return false;
-        const p = String(phrase).replace(/[\u2011\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim();
-        if (p.length < 7 || p.length > 90) return false;
-        const parts = p.split(/[\s\-]+/).filter(Boolean);
-        if (parts.length < 2 || parts.length > 9) return false;
-
-        const blocked = new Set(['FIGURE','TABLE','METHOD','METHODS','RESULT','RESULTS','SUPPLEMENTARY','MATERIALS','INTRODUCTION','DISCUSSION','REFERENCES','AUTHOR','AUTHORS','ARTICLE','ABSTRACT']);
-        if (parts.some(t => blocked.has(t.toUpperCase()))) return false;
-
-        // Code-like / biochemical anchors. This is intentionally generic:
-        // uppercase roots, gene-like mixed-case symbols, digit-bearing symbols,
-        // Greek-letter markers, and recurring biochemical cofactor names.
-        const anchorRe = /^(?:[A-Z]{2,10}|[A-Z]+\d+[A-Za-z0-9]*|[A-Z][a-z]{1,4}[A-Z][A-Za-z0-9]{0,8}|[A-Z]{1,4}[αβγδκ][A-Za-z0-9-]*|[αβγδκ][A-Za-z0-9-]*|CoA|NADH?|NADPH?|FADH?|ATP|ADP|AMP|GTP|GDP|cAMP|cGMP)$/;
-        // Multi-word lookup phrases must be anchored at the start, not merely
-        // contain an uppercase token somewhere in the middle. This prevents
-        // surrounding prose such as "enzyme ... in the" from being captured.
-        if (!anchorRe.test(parts[0])) return false;
-
-        // Biological head nouns. The phrase should end at the head noun, again
-        // to avoid swallowing nearby lowercase text after the useful term.
-        if (!this._bioNounRegex().test(parts[parts.length - 1])) return false;
-
-        // Require the phrase to include at least one lowercase-containing word
-        // or a biochemical cofactor. This filters out runs of pure capitals.
-        const hasReadableWord = parts.some(t => /[a-z]/.test(t) || /^(?:CoA|NADH?|NADPH?|FADH?|ATP|ADP|AMP|GTP|GDP|cAMP|cGMP)$/.test(t));
-        if (!hasReadableWord) return false;
-
-        return true;
     },
 
     /* ---- External database lookup links -------------------------------- */
@@ -4025,22 +4038,25 @@ var AbbreviationHelper = {
         return seen;
     },
 
-    _lookupDatabaseLinks(word) {
-        const token = this._cleanDatabaseLookupToken(word, 80);
-        if (!token) return null;
-        const isPhrase = /\s/.test(token);
-        if (isPhrase) {
-            if (!this._isPlausibleBiomoleculeLookupPhrase(token)) return null;
-        } else if (!this._isPlausibleDatabaseLookupToken(token)) {
-            return null;
-        }
+    /**
+     * The database links for a word: { symbol, groups }, or null when there is
+     * nothing in it to search for. `name` is the longer name the word is part
+     * of on the page, if any (see moleculeNameAt).
+     */
+    _lookupDatabaseLinks(word, name) {
+        const symbol = name || this._searchableSymbol(word);
+        if (!symbol) return null;
 
-        // Greek letters have no place in a URL query; transliterate them.
-        const searchToken = token
-            .replace(/[\u03b1\u0391]/g, 'A').replace(/[\u03b2\u0392]/g, 'B')
-            .replace(/[\u03b3\u0393]/g, 'G').replace(/[\u03b4\u0394]/g, 'D');
-        const q = encodeURIComponent(searchToken.replace(/-/g, ''));
-        const qRaw = encodeURIComponent(searchToken);
+        // {raw} is the name as written, {q} the way gene databases index it:
+        // Greek letters by their initial, no hyphens (TGF-β1, TGFB1). A name
+        // with a word in it keeps both readable (β-catenin, beta-catenin).
+        const wordy = /\p{Ll}{3}/u.test(symbol);
+        const latin = symbol.replace(/[\u0370-\u03ff]/gu, letter => {
+            const spelled = GREEK_NAMES[letter.toLowerCase()] || letter;
+            return wordy ? spelled : spelled.charAt(0).toUpperCase();
+        });
+        const q = encodeURIComponent(wordy ? latin : latin.replace(/-/g, ''));
+        const qRaw = encodeURIComponent(latin);
         const expand = (url) => String(url).replace(/\{q\}/g, q).replace(/\{raw\}/g, qRaw);
 
         const enabled = this._enabledDatabases();
@@ -4054,63 +4070,46 @@ var AbbreviationHelper = {
             if (links.length) groups.push({ groupLabel, links });
         }
         if (!groups.length) return null;
-        return { symbol: token, groups };
+        return { symbol, groups };
     },
 
-    _cleanDatabaseLookupToken(word, maxLen) {
-        let token = String(word || '').trim()
-            .replace(/^[\s\(\[\{<"'“‘]+/, '')
-            .replace(/[\s\)\]\}>"'”’.,;:]+$/, '');
-        token = plainSigns(token).replace(/^-+|-+$/g, '');         // the "Atg5-" of "Atg5-/-"
-        if (!token) return '';
-
-        // Remove common biomedical prose affixes only for lookup.  This means
-        // anti-EGFR, EGFR-specific, and A549-derived all search the base token.
-        const prefix = token.match(/^(anti|non)-(.+)$/i);
-        if (prefix) token = prefix[2];
-        const suffix = token.match(/^(.+)-(specific|mediated|dependent|independent|induced|responsive|associated|related|derived|targeted|targeting|expressing|positive|negative|binding|bound|deficient|enriched|depleted|like|based|infected|treated)$/i);
-        if (suffix) token = suffix[1];
-        // Any other word tied to a symbol ("TP53-mutant", "phospho-ERK") goes
-        // too, but not a Greek letter written out ("TNF-alpha") or the rest of
-        // a chemical name ("Inositol-3-phosphate").
-        const tied = /^(?:([a-z]{3,})-)?(.+?)(?:-([a-z]{4,}))?$/.exec(token);
-        const greek = /^(?:alpha|beta|gamma|delta|epsilon|zeta|theta|kappa|lambda|sigma|omega)$/;
-        if (tied && !/\s/.test(token) && !greek.test(tied[1]) && !greek.test(tied[3]) && !/[a-z]-\d$/.test(tied[2])
-            && this._isPlausibleDatabaseLookupToken(tied[2])) token = tied[2];
-
-        token = token.replace(/^[\s\(\[\{<"'“‘]+/, '')
-            .replace(/[\s\)\]\}>"'”’.,;:]+$/, '');
-        if (!token || token.length < 2 || token.length > (maxLen || 32)) return '';
-        return token;
+    /**
+     * The symbol in a hovered word that is worth searching for, or ''. A word
+     * the paper gives a meaning counts as one even in Title case (Akt); a word
+     * of the paper that only happens to be in capitals does not.
+     */
+    _searchableSymbol(word) {
+        const trimmed = this._trimToken(word), symbol = symbolIn(trimmed);
+        if (trimmed.length > 2 && this._entryFor(trimmed)) return symbol || trimmed;
+        return this._isOrdinaryWord(symbol) ? '' : symbol;
     },
 
-    _isPlausibleDatabaseLookupToken(token) {
-        if (!token) return false;
-        const normalized = plainSigns(token).trim();
-        const compact = normalized.replace(/[-_.]/g, '');
-        if (compact.length < 3 || compact.length > 32) return false;
+    /**
+     * Is a symbol just an ordinary word of the paper on screen: one in capitals,
+     * as in a heading ("ARTICLE", "MATERIALS AND METHODS"), or one with a number
+     * after it ("exon4", "cells43" with a citation)? It is when the paper also
+     * writes the word by itself in lowercase. A short symbol can be spelled like
+     * a word (CAR, ACT), so there the lowercase has to be about as common.
+     */
+    _isOrdinaryWord(symbol) {
+        const inCapitals = /^\p{Lu}+$/u.test(symbol);
+        const word = inCapitals ? symbol : (/^(\p{Ll}{3,})[\d.-]+$/u.exec(symbol) || [])[1];
+        if (!word) return false;
+        const counts = this._wordCounts();
+        const lowercase = counts.get(word.toLowerCase()) || 0;
+        const isShort = inCapitals && word.length <= 5;
+        return lowercase >= (isShort ? Math.max(2, (counts.get(word) || 0) / 2) : 1);
+    },
 
-        // Only uppercase/code-like or digit-bearing biomedical symbols should
-        // trigger database lookup.  This intentionally rejects normal title-case
-        // words such as Cholesterol, Surface, Introduction, Materials, etc. It
-        // accepts all-caps/digit tokens such as TP53, A549, EDTA, 4-HNE, IL-6,
-        // CD63, RAW264.7, and mixed-case gene/cell-line symbols with digits such
-        // as MyD88, Huh7, and HepG2.
-        const upperCodeLike = /^[A-Z0-9αβγδΑΒΓΔ][A-Z0-9αβγδΑΒΓΔ\-_.]{2,31}$/.test(normalized);
-        const mixedDigitCodeLike = /^[A-Z][A-Za-z]{1,12}[\-_.]?[0-9][A-Za-z0-9\-_.]{0,16}$/.test(normalized);
-        if (!upperCodeLike && !mixedDigitCodeLike) return false;
-        if (!/[A-ZαβγδΑΒΓΔ]/.test(normalized)) return false;
-
-        const blocked = new Set([
-            'THE','AND','FOR','WITH','FROM','THIS','THAT','THEN','WHEN','WHERE','WHICH','ALSO','INTO','ONTO','OVER','UNDER','BETWEEN','AFTER','BEFORE','THESE','THOSE','SUCH','USING','USED','SHOW','SHOWS','DATA','RESULT','RESULTS','METHOD','METHODS','TABLE','FIG','FIGURE','PAGE','VOL','NO','DOI','HTTP','HTTPS','PDF','HTML','USA','UK','EU','MDPI','ELSEVIER','SPRINGER','WILEY','NATURE','SCIENCE'
-        ]);
-        if (blocked.has(compact.toUpperCase())) return false;
-
-        // Reject plain section/page codes and bare numbers.
-        if (/^\d+$/.test(compact)) return false;
-        if (/^P\d+$/i.test(compact)) return false;
-
-        return true;
+    /** The word counts of the paper on screen; empty until its text is read. */
+    _wordCounts() {
+        const itemID = this.activeHoverItemID;
+        const text = this.textCache.get(itemID);
+        if (typeof text !== 'string') return new Map();
+        if (!this._countedWords || this._countedWords.itemID !== itemID) {
+            this._countedWords = { itemID, counts: countWords(text) };
+        }
+        return this._countedWords.counts;
     },
 
     /**
@@ -4123,9 +4122,10 @@ var AbbreviationHelper = {
             .replace(/[\s)\]}>"'”’.,;:\-‐‑‒–—−]+$/, '');
     },
 
-    // A known short form with one of these suffixes is explained too while
-    // hovering ("EV-specific": specific to extracellular vesicles); X stands
-    // for the meaning. Such forms are never added to the detected list.
+    // Endings that can be worked into the meaning of a short form: "EV-specific"
+    // is explained as "specific to extracellular vesicles". X stands for the
+    // meaning. With any other ending, the short form alone is explained (see
+    // _partsOf), so nothing is missed when one is not in this list.
     HOVER_SUFFIXES: {
         specific: 'specific to X', mediated: 'mediated by X', dependent: 'dependent on X',
         independent: 'independent of X', induced: 'induced by X', responsive: 'responsive to X',
@@ -4319,10 +4319,11 @@ var AbbreviationHelper = {
      * word ("CD4/CD8", "EGFR-TKI") it is the one under the pointer, unless the
      * whole word means something itself ("LC-MS/MS"). Short forms with a space
      * or a sign ("Pol II") are read as one. Where the word is drawn is left in
-     * _wordBox, for placing its tooltip.
+     * _wordBox, for placing its tooltip, and where in which text the pointer
+     * is in _wordPlace, for the words around it.
      */
     _wordAtPoint(doc, x, y) {
-        this._wordBox = null;
+        this._wordBox = this._wordPlace = null;
         const WORD_CHAR = new RegExp('[' + WORD_SIGNS + ']', 'u');
         const WORDS = new RegExp(WORD_CHAR.source + '+', 'gu');
 
@@ -4342,7 +4343,6 @@ var AbbreviationHelper = {
             } catch (e) {}
             return null;
         };
-        const explained = t => !!this._lookupWhole(t) || !!this._lookupDatabaseLinks(t);
         // The word around a character offset in a text node.
         const wordAt = (node, offset) => {
             const text = node.nodeValue || '';
@@ -4350,6 +4350,7 @@ var AbbreviationHelper = {
             while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
             while (end < text.length && WORD_CHAR.test(text[end])) end++;
             const at = Math.min(Math.max(offset, start), end);
+            this._wordPlace = { text, at };
             // Narrow the word to a stretch of it, and its place with it.
             const take = (from, to) => {
                 if (from >= to) return;
@@ -4391,7 +4392,7 @@ var AbbreviationHelper = {
             // says negative ("CD45−CD31", "Atg5−/−").
             const now = () => text.slice(start, end);
             if (now().includes('//')) return now();
-            if (now().includes('/') && !explained(now())) between(/\//g);
+            if (now().includes('/') && !this._lookupWhole(now())) between(/\//g);
             if (!this._entryFor(this._trimToken(now()))) between(/—/g);
             if (!this._lookupWhole(now())) between(/−(?=\p{Lu}|$)/gu);
             if (this._lookupWhole(now())) return now();
@@ -4559,8 +4560,9 @@ var AbbreviationHelper = {
      *   2. database links, one numbered row;
      *   3. where the word is used, one numbered line per use.
      * Numbers run on from one part to the next, so each choice has its own.
-     * parts: { word, meaning: { term, certainty }, links: groups,
-     *          uses: a findUses result, usesWord: the word looked up }.
+     * parts: { word, meaning: { term, certainty }, links: groups, linksFor:
+     *          the name they search for, uses: a findUses result, usesWord:
+     *          the word looked up }.
      * box: where the word is drawn (see _wordAtPoint).
      */
     _showTooltip(doc, x, y, parts, box) {
@@ -4576,6 +4578,8 @@ var AbbreviationHelper = {
         let above = !!shown;
         if (links.length) {
             if (above) this._addDivider(doc, tip);
+            // Said when the heading does not show it ("DNA helicase" under DNA).
+            if (parts.linksFor && !word.includes(parts.linksFor)) this._addNote(doc, tip, 'Look up ' + parts.linksFor + ':');
             this._addLinkGroups(doc, tip, links);
             above = true;
         }

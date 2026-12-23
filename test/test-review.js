@@ -227,12 +227,68 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     check('the tooltip over "PDAC-looking" is about PDAC', line === 'PDAC \u2014 pancreatic ductal adenocarcinoma', line);
     H._wordAtPoint = realWordAtPoint;
 
-    const searched = w => { const t = H._cleanDatabaseLookupToken(w, 80); return H._isPlausibleDatabaseLookupToken(t) ? t : null; };
-    for (const [w, symbol] of [['TP53-mutant', 'TP53'], ['EGFR\u2010looking', 'EGFR'], ['phospho-ERK', 'ERK'], ['EGFR-derived', 'EGFR'],
-      ['TNF-alpha', null], ['Inositol-3-phosphate', 'Inositol-3-phosphate'], ['IL-6', 'IL-6'], ['MMP-9', 'MMP-9'], ['well-known', null], ['A549', 'A549'],
-      ['Atg5-', 'Atg5'], ['Atg5\u2212', 'Atg5'], ['TGF-\u00df1', 'TGF-\u03b21']]) {
-      check('database links for "' + w + '": ' + symbol, searched(w) === symbol, String(searched(w)));
+    // ---------- which words get database links ----------
+    H.databaseLinksEnabled = true;
+    const linksFor = (word, name) => H._lookupDatabaseLinks(word, name);
+    const symbolOf = word => (linksFor(word) || { symbol: '' }).symbol;
+    H._setActiveHoverPairs(1, [D('Akt', 'protein kinase B')]);
+    for (const word of ['p53', 'p38', 'mTOR', 'mTORC1', 'cGAS', 'dCas9', 'sgRNA', 'miR-21', 'NF-\u03baB', 'eIF2\u03b1', 'I\u03baB\u03b1', 'HeLa', 'KRas',
+      'c-Myc', 'Bcl-2', 'IL-6', 'MMP-9', 'A549', 'H1299', 'RAW264.7', 'Q15118', 'GDC-0941', 'EGFR', '4E-BP1', 'TNF-alpha',
+      'E-cadherin', '\u03b2-catenin', '\u03b3-secretase', 'glucose-6-phosphate', 'Inositol-3-phosphate', 'Akt']) {
+      check('"' + word + '" gets database links', symbolOf(word) === word, symbolOf(word));
     }
+    for (const word of ['The', 'Wang', 'Wnt', 'Methods', 'Gyrd-Hansen', 'McGuire', 'well-known', 'T-cell', 'X-ray', 'C-terminal', 'S-phase',
+      'G-protein', '\u03b1-chain', '\u03b2-sheet', 'III', '10kDa', '100nm', '96-well', '10-fold', '2019', 'v2.3', '1Department', 'P.W.K.', 'PDAC.The',
+      'CD4/CD8', 'H&E', 'ER']) {
+      check('"' + word + '" does not', symbolOf(word) === '', symbolOf(word));
+    }
+    for (const [word, symbol] of [['TP53-mutant', 'TP53'], ['EGFR\u2010looking', 'EGFR'], ['phospho-ERK', 'ERK'], ['Anti-PD-1', 'PD-1'], ['non-GFP', 'GFP'],
+      ['EGFRs', 'EGFR'], ['TLR22-Induced', 'TLR22'], ['Caspase-3-mediated', 'Caspase-3'], ['c-Myc-driven', 'c-Myc'],
+      ['E-cadherin-positive', 'E-cadherin'], ['Atg5-', 'Atg5'], ['Atg5\u2212', 'Atg5'], ['(IL-6).', 'IL-6'], ['TGF-\u00df1', 'TGF-\u03b21']]) {
+      check('"' + word + '" is searched as ' + symbol, symbolOf(word) === symbol, symbolOf(word));
+    }
+    // The paper tells words from symbols.
+    H.textCache.set(1, 'RESEARCH ARTICLE. This article shows CAR and ACT1 levels. A CAR, not a car. CRISPR cut exon4; the exon was lost. '
+      + 'Few cells43 lived, and cells died. Rad51 and rad51 were read. MATERIALS: all materials are listed.');
+    for (const word of ['ARTICLE', 'MATERIALS', 'exon4', 'cells43']) check('"' + word + '" is an ordinary word of the paper', symbolOf(word) === '', symbolOf(word));
+    for (const word of ['CAR', 'ACT1', 'CRISPR', 'rad51']) check('"' + word + '" is not', symbolOf(word) === word, symbolOf(word));
+    H.textCache.delete(1);
+    // Names of several words.
+    const nameIn = (line, word) => {
+      at(line, line.lastIndexOf(word) + 1);
+      return sb.moleculeNameAt(H._wordPlace.text, H._wordPlace.at);
+    };
+    for (const [line, word, name] of [
+      ['bound by RNA polymerases in vitro', 'RNA', 'RNA polymerase'], ['the HMG-CoA reductase was', 'HMG-CoA', 'HMG-CoA reductase'],
+      ['an ATP\u2010dependent DNA helicase', 'DNA', 'ATP-dependent DNA helicase'], ['AMP-activated protein kinase (AMPK)', 'AMP-activated', 'AMP-activated protein kinase'],
+      ['a MAP kinase kinase', 'MAP', 'MAP kinase kinase'], ['PDK1 suppresses AKT kinase', 'AKT', 'AKT kinase'], ['PDK1 suppresses AKT kinase', 'PDK1', ''],
+      ['the T4 DNA ligase', 'T4', 'T4 DNA ligase'], ['the JNK pathway', 'JNK', ''], ['the EGR1 protein', 'EGR1', ''], ['in COVID disease', 'COVID', ''],
+      ['in the M phase', 'M', ''], ['EGFR is a kinase', 'EGFR', ''], ['RNA polymerase and CDK7', 'CDK7', ''],
+      ['RNA polymerase bound the RNA', 'RNA', '']
+    ]) check('"' + word + '" in "' + line + '" belongs to "' + name + '"', nameIn(line, word) === name, nameIn(line, word));
+    const query = (word, name) => decodeURIComponent(linksFor(word, name).groups[0].links[0].url.split('query=')[1]);
+    for (const [word, name, q] of [['NF-\u03baB', '', 'NFKB'], ['TGF-\u03b21', '', 'TGFB1'], ['\u03b2-catenin', '', 'beta-catenin'], ['E-cadherin', '', 'E-cadherin'],
+      ['HMG-CoA', 'HMG-CoA reductase', 'HMG-CoA reductase']]) {
+      check('"' + (name || word) + '" is searched for as ' + q, query(word, name) === q, query(word, name));
+    }
+    // Under a shorter heading, the tooltip says what the links search for.
+    {
+      H._setActiveHoverPairs(1, [D('DNA', 'deoxyribonucleic acid')]);
+      H.databaseLinksModifier = 'none';
+      const linesOver = line => {
+        const linksDoc = makeDoc();
+        H._wordAtPoint = () => { H._wordPlace = { text: line, at: line.indexOf('DNA') + 1 }; return 'DNA'; };
+        H.lastHoverState = null;
+        H._onReaderMouseMove(linksDoc, { clientX: 50, clientY: 50, target: null });
+        return tip(linksDoc).childNodes.map(c => c.textContent);
+      };
+      check('over DNA in "DNA helicase", the links say that they search for it',
+        linesOver('a DNA helicase').includes('Look up DNA helicase:'), linesOver('a DNA helicase').join(' / '));
+      check('over DNA alone, nothing is added', !linesOver('some DNA here').some(l => /^Look up/.test(l)));
+      H._wordAtPoint = realWordAtPoint;
+      H.databaseLinksModifier = 'shift';
+    }
+    H.databaseLinksEnabled = false;
     H.dictionaries = dictionaries;
 
     check('"H&E" is found with its definition', detect('Sections were stained with hematoxylin and eosin (H&E). H&E staining was read.')

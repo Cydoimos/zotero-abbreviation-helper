@@ -18,13 +18,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **The tooltip stays under its word** instead of following the pointer, and
   fades as soon as you leave the word or let go of the key. It used to slide
   along, stop where the word ended, and hang there before disappearing.
+- **Database links for many more names**, such as p53, mTOR, cGAS, NF-κB,
+  E-cadherin and β-catenin, and for the symbol inside "TP53-mutant",
+  "phospho-ERK" or "Atg5-/-". Ordinary words in capitals ("ARTICLE",
+  "MATERIALS") no longer get them: the paper itself shows which those are.
+  Names of several words are recognised for any enzyme ("DNA helicase",
+  "HMG-CoA reductase"), and only while pointing at them; in "JNK pathway" the
+  links now search for JNK.
 
 ### Fixed
 - **Abbreviations inside compounds are explained**: "PDAC-looking",
   "pre-PDAC", "dCas9-KRAB". The tooltip names the abbreviation it explains,
   and in "EGFR-TKI" it is the one under the pointer. Names such as "PD-1" or
   "MMP-9" are left alone where the paper uses PD or MMP for something else.
-  Database links find the symbol in "TP53-mutant" and "Atg5-/-" the same way.
 - **Special signs**: every kind of hyphen counts as a hyphen, and hovering now
   works on abbreviations with a space, a prime or an ampersand ("Pol II",
   "3′UTR", "H&E"). "H&E" is also found when a paper defines it.
