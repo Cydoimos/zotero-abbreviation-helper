@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] — unreleased
+
+### Added
+- **Correct or ignore an abbreviation with a right-click** in the reader.
+  **Edit “…”…** changes the meaning, in every paper; edit it again and leave
+  it empty to go back to the meaning found for each paper. **Ignore “…”** stops
+  explaining it. (Ignore by @lnatero in #6; Edit suggested by them in #7.)
+- **A pause before a tooltip shows**, under Appearance: with 100, 250 or
+  500 ms, a pointer passing over a word on its way elsewhere brings up
+  nothing. Off by default. (By @lnatero in #4.)
+
+### Fixed
+- Brackets in equations, such as "P(AB)" or "E(HOMO)", are no longer taken
+  for definitions. (By @lnatero in #5.)
+
 ## [2.2.0] — 2026-11-01
 
 A rewritten abbreviation detector, tooltips that say how sure a meaning is,

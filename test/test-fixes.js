@@ -374,7 +374,8 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein' },
       { abbr: 'RFP', term: 'red fluorescent protein' }]);
     H.databaseLinksEnabled = false;
-    check('hover intent is on by default, with a short pause', H.hoverDelay === 100);
+    check('tooltips show at once by default: the pause is a choice', H.hoverDelay === 0);
+    H.hoverDelay = 100;
     let word = 'GFP';
     H._wordAtPoint = () => word;
     const move = (x, y) => H._onReaderMouseMove(doc, { clientX: x, clientY: y, target: null });
@@ -407,6 +408,27 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     H._onReaderMouseLeave(doc, { relatedTarget: null });
     await wait(260);
     check('leaving the page cancels a tooltip still waiting', !visible(doc) && H._intent === null);
+
+    // A tooltip shown by a key waits in the same way, and the key can be
+    // pressed before or after the pointer comes to rest.
+    H.tooltipModifier = 'shift';
+    move(200, 200);
+    await wait(260);
+    check('with a key set, resting on the word alone shows nothing', !visible(doc));
+    H._onReaderKeyDown(doc, { key: 'Shift', shiftKey: true });
+    check('pressing the key then shows it at once', visible(doc));
+    H._onReaderKeyUp(doc, { key: 'Shift', shiftKey: false });
+    await wait(150);
+    check('letting go hides it', !visible(doc));
+    word = 'RFP';
+    H._onReaderMouseMove(doc, { clientX: 260, clientY: 200, target: null, shiftKey: true });
+    check('with the key already held, the next word still waits for the pointer to rest', !visible(doc));
+    await wait(260);
+    check('and then shows', visible(doc) && /red fluorescent/.test(tipOf(doc).textContent));
+    H._onReaderKeyUp(doc, { key: 'Shift', shiftKey: false });
+    await wait(150);
+    H.tooltipModifier = 'none';
+    word = 'GFP';
 
     H.hoverDelay = 0;
     move(100, 100);

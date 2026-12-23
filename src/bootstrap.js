@@ -44,7 +44,7 @@ async function startup({ id, version, rootURI }) {
     // can all be changed without the menu closing after each one — on macOS
     // the Tools menu is a native NSMenu and always dismisses on selection.
     AbbreviationHelper.registerPreferencePane();
-    // "Ignore “SF”" in the reader's right-click menu.
+    // "Edit “SF”…" and "Ignore “SF”" in the reader's right-click menu.
     if (typeof AbbreviationHelper.registerReaderMenu === 'function') AbbreviationHelper.registerReaderMenu();
 
     // Main windows opened later get the menu through onMainWindowLoad below,

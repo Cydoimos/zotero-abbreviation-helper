@@ -386,7 +386,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     hoverEnabled: 'true', tooltipModifier: '"none"',
     databaseLinksEnabled: 'false', databaseLinksModifier: '"shift"',
     databaseLinksOnAbbreviations: 'true',
-    tooltipFontSize: '12', tooltipTheme: '"dark"', hoverDelay: '100', useLibraryDefinitions: 'true',
+    tooltipFontSize: '12', tooltipTheme: '"dark"', hoverDelay: '0', useLibraryDefinitions: 'true',
     showMeaningSource: 'true', usesEnabled: 'false', usesModifier: '"ctrl"', usesCount: '3'
   };
   const mismatched = Object.entries(codeDefaults)

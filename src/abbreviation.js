@@ -147,6 +147,8 @@ function singularShortForm(abbr) {
     if (DEFINABLE_UNITS.has(base)) return base;                            // bps, nts
     return '';
 }
+/** "EV" and "EVs" are one short form. */
+function sameShortForm(a, b) { return (singularShortForm(a) || a) === (singularShortForm(b) || b); }
 function pluralShortForms(abbr) {
     if (!abbr || singularShortForm(abbr)) return [];
     return [abbr + 's', abbr + 'S'];
@@ -1227,7 +1229,6 @@ function detectAbbreviations(text, dicts) {
 
     // 5. The user's own definitions win, for short forms the paper uses. A
     //    definition of "EV" also covers a paper that writes "EVs".
-    const sameShortForm = (a, b) => (singularShortForm(a) || a) === (singularShortForm(b) || b);
     for (const [abbr, term] of Object.entries(dicts.userDefs || {})) {
         if (!abbr || !term || !forms(abbr).some(countOf)) continue;
         const existing = pairs.find(p => sameShortForm(p.abbr, abbr));
@@ -1438,8 +1439,8 @@ var AbbreviationHelper = {
     // Hover intent: a tooltip comes only once the pointer has rested on a
     // word, moving slower than HOVER_SPEED (pixels per millisecond), for
     // hoverDelay milliseconds. A pointer passing over a word on its way
-    // elsewhere brings nothing up. 0 shows the tooltip at once.
-    hoverDelay: 100,
+    // elsewhere brings nothing up. 0, the default, shows the tooltip at once.
+    hoverDelay: 0,
     HOVER_DELAYS: [0, 100, 250, 500],
     HOVER_SPEED: 0.1,
     HOVER_SAMPLE_MS: 50,
@@ -1484,18 +1485,23 @@ var AbbreviationHelper = {
     },
 
     /* ---- Right-click in the reader --------------------------------------- */
+    // The reader opens one menu over the page and another over a highlight.
+    READER_MENUS: ['createViewContextMenu', 'createAnnotationContextMenu'],
+
     /**
-     * Add "Ignore “SF”" to the reader's own context menu when the word
-     * right-clicked has a meaning, so a wrong detection can be dropped where
-     * it is seen. Optional: without the Reader API the Tools menu's "Ignore
-     * an Abbreviation…" remains. Ignored entries are listed, and can be taken
-     * back, under Tools → Abbreviation Helper → Ignored Abbreviations.
+     * Add "Edit “SF”…" and "Ignore “SF”" to the reader's own context menu
+     * when the word right-clicked has a meaning, so a wrong one can be
+     * corrected or dropped where it is seen. Optional: without the Reader API
+     * the Settings window and the Tools menu do the same. Both are kept in the
+     * abbreviations file and can be taken back in the Settings window.
      */
     registerReaderMenu() {
         try {
             if (!Zotero.Reader || typeof Zotero.Reader.registerEventListener !== 'function') return false;
-            this._viewMenuHandler = (event) => this._onViewContextMenu(event);
-            Zotero.Reader.registerEventListener('createViewContextMenu', this._viewMenuHandler, this.id);
+            this._readerMenuHandler = (event) => this._onReaderMenu(event);
+            for (const menu of this.READER_MENUS) {
+                Zotero.Reader.registerEventListener(menu, this._readerMenuHandler, this.id);
+            }
             return true;
         } catch (e) {
             this.log('Could not add to the reader\'s context menu: ' + e);
@@ -1505,17 +1511,19 @@ var AbbreviationHelper = {
 
     unregisterReaderMenu() {
         try {
-            if (this._viewMenuHandler && Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === 'function') {
-                Zotero.Reader.unregisterEventListener('createViewContextMenu', this._viewMenuHandler);
+            if (this._readerMenuHandler && Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === 'function') {
+                for (const menu of this.READER_MENUS) {
+                    Zotero.Reader.unregisterEventListener(menu, this._readerMenuHandler);
+                }
             }
         } catch (e) {}
-        this._viewMenuHandler = null;
+        this._readerMenuHandler = null;
         this._contextAbbr = null;
     },
 
     // How long the word under a right-click stays the menu's subject. The
     // reader builds its menu straight after the click; this only keeps a
-    // menu opened another way (the keyboard) from naming an old word.
+    // menu opened another way (the keyboard, the sidebar) from naming an old word.
     CONTEXT_MS: 2000,
 
     /** A right-click on the page: remember the abbreviation under it, if any. */
@@ -1527,7 +1535,13 @@ var AbbreviationHelper = {
             const token = this._wordAtPoint(doc, event.clientX, event.clientY);
             entry = token ? this._lookupHover(token) : null;
         } catch (e) {}
-        if (entry && entry.abbr) this._contextAbbr = { abbr: entry.abbr, at: Date.now() };
+        if (entry && entry.abbr) {
+            // The meaning of the short form itself: over "anti-EV" the tooltip
+            // says "anti–extracellular vesicle", which is not what EV means.
+            const own = this.activeHoverMap.get(entry.abbr) || entry;
+            const { meaning } = this._meaningAndOrigin(own.term, own.certainty);
+            this._contextAbbr = { abbr: entry.abbr, meaning, at: Date.now() };
+        }
         // The menu covers the tooltip; it would otherwise linger under it.
         this._forgetHover(doc);
     },
@@ -1536,27 +1550,70 @@ var AbbreviationHelper = {
         this._contextAbbr = null;
     },
 
-    _onViewContextMenu(event) {
+    /** The reader is building one of its menus: add ours to it. */
+    _onReaderMenu(event) {
         const c = this._contextAbbr;
         this._clearContextAbbr();
         if (!c || this._stopped || !event || typeof event.append !== 'function') return;
         if (Date.now() - c.at > this.CONTEXT_MS) return;
-        const abbr = c.abbr;
+        const { abbr, meaning } = c;
+        const window = this._windowOfReader(event.reader);
+        // Given together, the two sit together, in one group of the menu.
         event.append({
+            label: 'Edit \u201c' + abbr + '\u201d\u2026 (Abbreviation Helper)',
+            onCommand: () => {
+                this._editFromReader(abbr, meaning, window).catch(err => this.log('Edit failed: ' + err));
+            }
+        }, {
             label: 'Ignore \u201c' + abbr + '\u201d (Abbreviation Helper)',
             onCommand: () => {
-                this._ignoreFromReader(abbr).catch(err => this.log('Ignore failed: ' + err));
+                this._ignoreFromReader(abbr, window).catch(err => this.log('Ignore failed: ' + err));
             }
         });
     },
 
-    async _ignoreFromReader(abbr) {
+    /** The window a reader is in: its own when opened in one, or the main window. */
+    _windowOfReader(reader) {
+        try { if (reader && reader._window) return reader._window; } catch (e) {}
+        return Zotero.getMainWindow ? Zotero.getMainWindow() : null;
+    },
+
+    /**
+     * Ask for the meaning of a short form, starting from the one shown, and
+     * keep it as one of the user's own definitions, used in every paper.
+     * Emptying the field takes an own definition back, so the meaning the
+     * plugin finds shows again.
+     */
+    async _editFromReader(abbr, meaning, window) {
+        // An own definition may be under the other number ("EVs" for "EV"):
+        // that one is changed, not a second one added. The last one counts.
+        const own = Object.keys(this._userDefinitions()).filter(key => sameShortForm(key, abbr));
+        const field = { value: meaning };
+        const ok = Services.prompt.prompt(window, 'Abbreviation Helper',
+            'What does \u201c' + abbr + '\u201d mean? Your meaning is used in every paper.'
+            + (own.length ? ' Leave it empty to go back to the meaning found for each paper.' : ''),
+            field, null, {});
+        const entered = String(field.value || '').trim();
+        if (!ok || entered === meaning) return;
+        try {
+            if (entered) await this._setUserDefinition(own.length ? own[own.length - 1] : abbr, entered);
+            else for (const key of own) await this._removeUserDefinition(key);
+        } catch (e) {
+            this._alertNotSaved(window, e);
+        }
+    },
+
+    async _ignoreFromReader(abbr, window) {
         try {
             await this._ignoreAbbreviation(abbr);
         } catch (e) {
-            this.log('Could not add to the ignore list: ' + e);
-            try { Zotero.alert(Zotero.getMainWindow ? Zotero.getMainWindow() : null, 'Abbreviation Helper', this._saveFailedMessage()); } catch (e2) {}
+            this._alertNotSaved(window, e);
         }
+    },
+
+    _alertNotSaved(window, error) {
+        this.log('Could not save the change: ' + error);
+        try { Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage()); } catch (e) {}
     },
 
     /* ---- Preference pane (Zotero 7+) ------------------------------------ */
@@ -1695,7 +1752,7 @@ var AbbreviationHelper = {
         this.tooltipTheme = oneOf('tooltipTheme', ['dark', 'light'], 'dark');
         // Stored as a string by the pane's menulist, a number by the menu.
         const delay = Number(this._getPref('hoverDelay', this.hoverDelay));
-        this.hoverDelay = this.HOVER_DELAYS.includes(delay) ? delay : 100;
+        this.hoverDelay = this.HOVER_DELAYS.includes(delay) ? delay : 0;
     },
 
     // What can show a tooltip, as the settings store it: no key, or a key held.

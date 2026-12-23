@@ -61,7 +61,7 @@ function makeDoc() {
 const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
 (async () => {
-  const { H, sb } = makeEnv({});
+  const { H, sb, FS } = makeEnv({});
   const dicts = { staticDefs: bundled.staticDefs, commonKnownDefs: bundled.commonKnownDefs };
   const detect = (text, extra) => sb.detectAbbreviations(text, Object.assign({}, dicts, extra));
   const realWordAtPoint = H._wordAtPoint;
@@ -220,41 +220,110 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     H._renderHoverFromState = render;
   }
 
-  // ---------- right-click in the reader: ignore the abbreviation ----------
+  // ---------- right-click in the reader: edit or ignore the abbreviation ----------
   {
     const doc = makeDoc();
-    H._wordAtPoint = () => 'GFP';
-    H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' }]);
-    let registered = null, unregistered = null;
-    const ZR = { registerEventListener(type, fn, id) { registered = { type, fn, id }; },
-      unregisterEventListener(type, fn) { unregistered = { type, fn }; } };
-    sb.Zotero.Reader = ZR;
-    check('the reader\'s context menu is joined', H.registerReaderMenu() && registered.type === 'createViewContextMenu');
+    let word = 'GFP';
+    H._wordAtPoint = () => word;
+    const found = [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' },
+      { abbr: 'EV', term: 'extracellular vesicle', certainty: 'defined' }];
+    H._setActiveHoverPairs(1, found);
+    const registered = {}, unregistered = {};
+    sb.Zotero.Reader = {
+      registerEventListener(type, fn) { registered[type] = fn; },
+      unregisterEventListener(type, fn) { unregistered[type] = fn; }
+    };
+    check('both of the reader\'s context menus are joined: over the page and over a highlight', H.registerReaderMenu()
+      && Object.keys(registered).join() === 'createViewContextMenu,createAnnotationContextMenu');
 
-    const items = [];
-    const menu = () => registered.fn({ reader: {}, params: {}, append: (...a) => items.push(...a) });
+    let items = [], groups = 0;
+    const readerWindow = { name: 'reader window' };
+    const menu = (type) => {
+      items = []; groups = 0;
+      registered[type || 'createViewContextMenu']({ reader: { _window: readerWindow }, params: {},
+        append: (...a) => { groups++; items.push(...a); } });
+    };
+    const rightClick = (w) => { word = w; H._onReaderContextMenu(doc, { clientX: 20, clientY: 20 }); };
+    // The question Edit asks, answered by `answer`: a string, or null to cancel.
+    let asked = null, answer = null;
+    sb.Services = { prompt: { prompt(win, title, text, field) {
+      asked = { win, text, offered: field.value };
+      if (answer === null) return false;
+      field.value = answer;
+      return true;
+    } } };
+    const editAs = async (w, a) => { rightClick(w); menu(); asked = null; answer = a; items[0].onCommand(); await wait(40); };
+    const defs = () => JSON.stringify(H._userDefinitions());
+
     H._onReaderMouseMove(doc, { clientX: 20, clientY: 20, target: null });
-    H._onReaderContextMenu(doc, { clientX: 20, clientY: 20 });
+    rightClick('GFP');
     check('right-clicking hides the tooltip', tip(doc).style.display === 'none');
     menu();
-    check('the menu offers to ignore the abbreviation under the pointer',
-      items.length === 1 && items[0].label === 'Ignore \u201cGFP\u201d (Abbreviation Helper)', items.map(i => i.label).join());
-    items[0].onCommand();
-    await wait(40);
-    check('choosing it adds it to the ignore list', H._ignoreList().includes('GFP'), H._ignoreList().join());
+    check('the menu offers to edit or ignore the abbreviation under the pointer, in one group', groups === 1
+      && items.map(i => i.label).join('|') === 'Edit \u201cGFP\u201d\u2026 (Abbreviation Helper)|Ignore \u201cGFP\u201d (Abbreviation Helper)',
+      items.map(i => i.label).join('|'));
+    rightClick('GFP');
+    menu('createAnnotationContextMenu');
+    check('also over a highlight, where the reader opens another menu', items.length === 2);
 
-    items.length = 0;
-    H._wordAtPoint = () => 'cells';
-    H._onReaderContextMenu(doc, { clientX: 30, clientY: 30 });
-    menu();
+    const before = defs();
+    await editAs('GFP', null);
+    check('Edit asks in the reader\'s own window, starting from the meaning shown', asked.win === readerWindow
+      && asked.offered === 'green fluorescent protein' && /every paper/.test(asked.text) && !/empty/.test(asked.text), asked.text);
+    check('cancelling changes nothing', defs() === before);
+    await editAs('GFP', ' green fluorescent protein ');
+    check('nor does leaving the meaning as it is', defs() === before);
+    await editAs('GFP', 'glial fibrillary protein');
+    check('a new meaning is kept as your own definition', H._userDefinitions().GFP === 'glial fibrillary protein', defs());
+    check('and written to the abbreviations file', Object.values(FS).some(t => /"GFP": "glial fibrillary protein"/.test(t)));
+    const text = 'We used green fluorescent protein (GFP). GFP was bright.';
+    check('it replaces the meaning a paper gives', detect(text, H.dictionaries).find(p => p.abbr === 'GFP').term === 'glial fibrillary protein');
+
+    H._setActiveHoverPairs(1, [{ abbr: 'GFP', term: 'glial fibrillary protein', certainty: 'user' }, found[1]]);
+    await editAs('GFP', '');
+    check('emptying it takes your own definition back, and the question says so', /empty/.test(asked.text) && !('GFP' in H._userDefinitions()), defs());
+    H._setActiveHoverPairs(1, found);
+    await editAs('GFP', '');
+    check('emptying it without an own definition changes nothing', defs() === before);
+
+    await editAs('anti-EV', null);
+    check('over "anti-EV", the meaning of EV is offered, not that of anti-EV', asked.offered === 'extracellular vesicle', asked.offered);
+    await H._setUserDefinition('EVs', 'electric vehicles');
+    H._setActiveHoverPairs(1, found);
+    await editAs('EV', 'extracellular vesicles');
+    check('a definition you have for the plural is changed, not doubled', H._userDefinitions().EVs === 'extracellular vesicles'
+      && !('EV' in H._userDefinitions()), defs());
+    await H._removeUserDefinition('EVs');
+
+    // A file that cannot be read is never written over: the person is told.
+    {
+      const [file] = Object.entries(FS).find(([, t]) => /userDefs/.test(t));
+      const good = FS[file], alerts = [], alert = sb.Zotero.alert;
+      FS[file] = '{ broken';
+      sb.Zotero.alert = (win, title, message) => alerts.push(message);
+      H._setActiveHoverPairs(1, found);
+      await editAs('GFP', 'something else');
+      check('if the file cannot be read, nothing is written and an alert says so', FS[file] === '{ broken'
+        && alerts.length === 1 && /Nothing was saved/.test(alerts[0]), alerts.join());
+      FS[file] = good; sb.Zotero.alert = alert;
+      await H._reloadDictionaries(null);
+    }
+
+    H._setActiveHoverPairs(1, found);
+    rightClick('GFP'); menu();
+    items[1].onCommand();
+    await wait(40);
+    check('Ignore adds it to the ignore list', H._ignoreList().includes('GFP'), H._ignoreList().join());
+
+    H._setActiveHoverPairs(1, found);
+    rightClick('cells'); menu();
     check('a word without a meaning adds nothing to the menu', items.length === 0);
-    items.length = 0;
     menu();
     check('nor does a menu opened without a right-click on a word', items.length === 0);
 
     H.unregisterReaderMenu();
-    check('it leaves the menu on shutdown', unregistered && unregistered.fn === registered.fn);
-    delete sb.Zotero.Reader;
+    check('it leaves both menus on shutdown', H.READER_MENUS.every(m => unregistered[m] && unregistered[m] === registered[m]));
+    delete sb.Zotero.Reader; delete sb.Services;
     await H._stopIgnoring('GFP');
   }
 
