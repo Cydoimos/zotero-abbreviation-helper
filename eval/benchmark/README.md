@@ -49,5 +49,23 @@ plugin sees, from Zotero's own PDF worker, unlike the old `pdftotext` corpus.
 | `GUIDELINES.md` | The labelling rules |
 | `reconciliation-dev.md`, `reconciliation-test.md` | Every label changed after the blind pass, and why |
 | `candidates.js` | Lists every place a paper might define or use an abbreviation, for labelling by hand |
+| `scoring.js` | The rules for comparing the plugin with the labels, shared by the next two |
 | `score.js` | Scores a version of the plugin against the labels |
 | `intervals.js` | 95 % intervals by resampling papers, and the difference between two versions |
+
+## Reading the figures
+
+- **listed**: the labelled abbreviations the plugin lists, whatever meaning it gives them.
+- **right**: of those, the ones whose meaning is *exact* (the same words) or *close* (one
+  harmless word more, or another order). One word that makes another thing of it, such as
+  receptor or inhibitor, or a number, counts as *partial*, not as right.
+- **both**: the share of all labels that are listed with the right meaning.
+- **not in the labels**: outputs that are neither labelled nor on a paper's ignore list. Some
+  are right, some are not. Outputs on an ignore list are counted apart; their meanings are
+  not checked.
+
+One output answers one label, and a singular and a plural labelled apart are one label.
+
+The labels are frozen: since version 2.3.0 nothing is added to them or to the ignore lists
+because the plugin lists it. The next release should get a fresh test set, since the results
+on this one are known by now.
