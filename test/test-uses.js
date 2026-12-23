@@ -73,8 +73,8 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
   const ev = sb.findUses(TEXT, 'EV', 10, 15);
   check('singular, plural and compounds count; case and longer words do not',
     ev.total === 3 && ev.uses.map(u => u.match).join(',') === 'EVs,EV,EV', ev.total + ' ' + ev.uses.map(u => u.match));
-  check('each use knows its page and its place on it',
-    ev.uses.map(u => u.pageIndex + ':' + u.nthOnPage).join(' ') === '0:0 0:1 1:0', ev.uses.map(u => u.pageIndex + ':' + u.nthOnPage).join(' '));
+  check('each use knows its page',
+    ev.uses.map(u => u.pageIndex).join(' ') === '0 0 1', ev.uses.map(u => u.pageIndex).join(' '));
   const kd = sb.findUses(TEXT, 'KD', 2, 10);
   check('only the first uses are listed, and all are counted', kd.total === 3 && kd.uses.length === 2);
   check('the words around a use stop at its sentence',
@@ -355,40 +355,66 @@ const key = (k, extra) => Object.assign({ key: k, code: 'Key' + k.toUpperCase(),
 
   // ---------- marking the word on its page ----------
   {
-    const text = (v, parent) => ({ nodeType: 3, nodeValue: v, parentElement: parent });
-    const span = { scrolled: null, scrollIntoView(o) { this.scrolled = o; } };
-    const nodes = [text('constant (', span), text('KD', span), text('). More KD here.', span)];
-    const marks = [];
-    const page = { getBoundingClientRect: () => ({ left: 100, top: 1000 }), appendChild(m) { marks.push(m); m.parentNode = this; return m; },
-      removeChild() {} };
-    const layer = { textContent: nodes.map(n => n.nodeValue).join(''), closest: () => page, parentNode: page };
-    const pdf = {
-      querySelector: sel => (sel === '.page[data-page-number="2"] .textLayer' ? layer : null),
-      createTreeWalker: () => { let i = -1; return { nextNode: () => nodes[++i] || null }; },
-      createRange: () => ({ setStart(n, s) { this.n = n; this.s = s; }, setEnd() {}, get startContainer() { return this.n; },
-        getClientRects() { return [{ left: 150 + this.s, top: 1200, width: 20, height: 12 }]; } }),
-      createElement: () => ({ style: {}, parentNode: null }),
-      documentElement: { dataset: {} },
-      defaultView: { devicePixelRatio: 2, getComputedStyle: () => ({ getPropertyValue: () => pdf.background }) },
-      background: ''
+    // A page drawn with these pieces of text, and what is marked on it.
+    const makePage = pieces => {
+      const span = { scrolled: null, scrollIntoView(o) { this.scrolled = o; } };
+      const nodes = pieces.map(v => ({ nodeType: 3, nodeValue: v, parentElement: span }));
+      const marks = [], ranges = [];
+      const page = { getBoundingClientRect: () => ({ left: 100, top: 1000 }), appendChild(m) { marks.push(m); m.parentNode = this; return m; },
+        removeChild() {} };
+      const layer = { textContent: pieces.join(''), closest: () => page, parentNode: page };
+      const pdf = {
+        looked: 0, marks, span, background: '',
+        querySelector(sel) { this.looked++; return sel === '.page' ? page : sel === '.page[data-page-number="2"] .textLayer' ? layer : null; },
+        createTreeWalker: () => { let i = -1; return { nextNode: () => nodes[++i] || null }; },
+        createRange: () => { const r = { setStart(n, s) { r.n = n; r.s = s; }, setEnd(n, e) { r.m = n; r.e = e; }, get startContainer() { return r.n; },
+          getClientRects() { return [{ left: 150 + r.s, top: 1200, width: 20, height: 12 }]; } }; ranges.push(r); return r; },
+        createElement: () => ({ style: {}, parentNode: null }),
+        documentElement: { dataset: {} },
+        defaultView: { devicePixelRatio: 2, getComputedStyle: () => ({ getPropertyValue: () => pdf.background }) },
+        // "piece:from-piece:to" of the last mark.
+        marked: () => ranges.length && marks.length ? [nodes.indexOf(ranges.at(-1).n) + ':' + ranges.at(-1).s,
+          nodes.indexOf(ranges.at(-1).m) + ':' + ranges.at(-1).e].join('-') : ''
+      };
+      return pdf;
     };
-    await H._markUse(pdf, { pageIndex: 1, nthOnPage: 1 }, 'KD');
-    check('after a jump, the use is marked on its page, over the word itself', marks.length === 1
-      && marks[0].style.left === '58px' && marks[0].style.top === '200px' && marks[0].style.width === '20px',
-      JSON.stringify(marks[0] && marks[0].style));
+    const go = async (pieces, text, word, nth) => {
+      const pdf = makePage(pieces);
+      await H._markUse(pdf, sb.findUses('First page.\f' + text, word, 10).uses[nth]);
+      return pdf;
+    };
+    const KD = ['constant (', 'KD', '). More KD here.'], KD_TEXT = 'constant (KD). More KD here.';
+    const pdf = await go(KD, KD_TEXT, 'KD', 1);
+    check('after a jump, the use is marked on its page, over the word itself', pdf.marks.length === 1 && pdf.marked() === '2:8-2:10'
+      && pdf.marks[0].style.left === '58px' && pdf.marks[0].style.top === '200px' && pdf.marks[0].style.width === '20px', pdf.marked());
     check('in the colour and shape of a search match in Zotero (Ctrl/Cmd+F)',
-      marks[0].style.background === 'rgba(0, 100, 0, 0.3)' && marks[0].style.borderRadius === '3px', JSON.stringify(marks[0].style));
-    marks.length = 0;
+      pdf.marks[0].style.background === 'rgba(0, 100, 0, 0.3)' && pdf.marks[0].style.borderRadius === '3px', JSON.stringify(pdf.marks[0].style));
+    check('and brought to the middle of the view', pdf.span.scrolled && pdf.span.scrolled.block === 'center');
+    const use = sb.findUses('First page.\f' + KD_TEXT, 'KD', 10).uses[1];
+    pdf.marks.length = 0;
     pdf.background = '#1e1e1e';     // a dark page theme
-    await H._markUse(pdf, { pageIndex: 1, nthOnPage: 1 }, 'KD');
-    check('stronger on a dark page, as there', marks[0].style.background === 'rgba(0, 100, 0, 0.6)', marks[0].style.background);
-    marks.length = 0;
+    await H._markUse(pdf, use);
+    check('stronger on a dark page, as there', pdf.marks[0].style.background === 'rgba(0, 100, 0, 0.6)', pdf.marks[0].style.background);
+    pdf.marks.length = 0;
     pdf.background = '#F4ECD8';     // sepia
-    await H._markUse(pdf, { pageIndex: 1, nthOnPage: 1 }, 'KD');
-    check('and light on a light theme', marks[0].style.background === 'rgba(0, 100, 0, 0.3)');
-    check('and brought to the middle of the view', span.scrolled && span.scrolled.block === 'center');
-    const none = await H._markUse({ querySelector: () => null }, { pageIndex: 0, nthOnPage: 0 }, 'KD').then(() => true);
-    check('in Reading Mode (no pages), the jump to the page is all', none);
+    await H._markUse(pdf, use);
+    check('and light on a light theme', pdf.marks[0].style.background === 'rgba(0, 100, 0, 0.3)');
+
+    const POL = 'We purified Pol II from yeast. Later Pol II was eluted.';
+    check('a word drawn in two pieces is marked, not its next use',
+      (await go(['We purified Pol ', 'II from yeast. Later Pol II was eluted.'], POL, 'Pol II', 0)).marked() === '0:12-1:2');
+    check('the next one is still the next one',
+      (await go(['We purified Pol ', 'II from yeast. Later Pol II was eluted.'], POL, 'Pol II', 1)).marked() === '1:21-1:27');
+    check('a page header with the word in it does not shift the mark',
+      (await go(['EV biology', 'We isolated EV samples today.'], 'We isolated EV samples today.', 'EV', 0)).marked() === '1:12-1:14');
+    check('ligatures and a hyphen at the end of a line neither', (await go(['The speci\ufb01c modi-', '\ufb01ed EV was seen; the EV fell.'],
+      'The specific modified EV was seen; the EV fell.', 'EV', 1)).marked() === '1:21-1:23');
+    check('without a sure place, nothing is marked', !(await go(['EV', 'EV'], 'EV', 'EV', 0)).marks.length
+      && !(await go(['A quite different page with EV in it'], 'We isolated EV samples today.', 'EV', 0)).marks.length);
+
+    const reading = { looked: 0, querySelector() { this.looked++; return null; } };
+    await H._markUse(reading, use);
+    check('in Reading Mode (no pages), the jump to the page is all, without waiting for one', reading.looked === 1, reading.looked + '');
   }
 
   H.stop();

@@ -121,7 +121,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   const readByPlugin = new Set(
     [...fs.readFileSync(SRC_DIR + '/abbreviation.js', 'utf8')
-      .matchAll(/(?:_getPref|oneOf)\('([^']+)'/g)].map(m => m[1]));
+      .matchAll(/(?:_getPref|oneOf|oneOfNumbers)\('([^']+)'/g)].map(m => m[1]));
   const boundNames = bound.map(p => p.slice(H.PREF_BRANCH.length));
   check('every bound preference is one the plugin actually loads',
     boundNames.every(n => readByPlugin.has(n)),
@@ -339,16 +339,17 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   // ---------- 8. registration is guarded ----------
   // Zotero 7 has PreferencePanes; if a build ever lacks it the plugin must
   // still load, falling back to the Tools menu.
-  check('registration survives a missing API', H.registerPreferencePane() === null);
-  Z.PreferencePanes = { register: (o) => { Z._registered = o; return 'pane-1'; }, unregister: () => { Z._unregistered = true; } };
-  check('registration returns an id when available', H.registerPreferencePane() === 'pane-1');
+  check('registration survives a missing API', await H.registerPreferencePane() === null);
+  // Asynchronous, as in Zotero 7 to 10.
+  Z.PreferencePanes = { register: async (o) => { Z._registered = o; return 'pane-1'; }, unregister: (id) => { Z._unregistered = id; } };
+  check('registration returns an id when available', await H.registerPreferencePane() === 'pane-1' && H._prefPaneID === 'pane-1');
   check('registered with the plugin id', Z._registered.pluginID === 'abbreviation-helper@cydoimos.github.io');
   check('registered src/scripts/stylesheets',
     Z._registered.src === 'settings.xhtml'
     && Z._registered.scripts.join() === 'settings.js'
     && Z._registered.stylesheets.join() === 'settings.css');
   H.unregisterPreferencePane();
-  check('unregistered on shutdown', Z._unregistered === true);
+  check('unregistered on shutdown', Z._unregistered === 'pane-1');
 
   // ---------- 9. the files the pane needs are packaged ----------
   const packaged = fs.readFileSync(__dirname + '/../build.sh', 'utf8');

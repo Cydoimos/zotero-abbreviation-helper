@@ -3,7 +3,7 @@
 # Reproducible build for the Abbreviation Helper .xpi.
 #
 #   ./build.sh            build using the version in manifest.json
-#   ./build.sh --check    build, then run the full test suite against it
+#   ./build.sh --check    build, then run every test on the files in the package
 #
 # Two things this script exists to get right, both of which have broken
 # installs before:
@@ -23,7 +23,8 @@ SRC="src"
 # precisely so they do not collide with it.
 FILES=(manifest.json install.rdf bootstrap.js abbreviation.js prefs.js
        settings.xhtml settings.js settings.css
-       icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json)
+       icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json
+       data/NOTICE.txt LICENSE)
 
 VERSION=$(node -p "require('./$SRC/manifest.json').version")
 OUT="abbreviation-helper-${VERSION}.xpi"
@@ -45,8 +46,10 @@ node --check "$SRC/bootstrap.js"
 node -e "for (const f of ['abbreviations', 'glossary']) JSON.parse(require('fs').readFileSync('$SRC/data/' + f + '.json', 'utf8'))"
 python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('$SRC/install.rdf')"
 
+# Every file comes from src/, except the licence, which stands at the top.
+source_of() { [ "$1" = LICENSE ] && echo LICENSE || echo "$SRC/$1"; }
 for f in "${FILES[@]}"; do
-  [ -f "$SRC/$f" ] || { echo "FAIL: missing $SRC/$f"; exit 1; }
+  [ -f "$(source_of "$f")" ] || { echo "FAIL: missing $(source_of "$f")"; exit 1; }
 done
 
 # ---- package ---------------------------------------------------------------
@@ -54,14 +57,20 @@ done
 # archive is never left behind (and so this works on mounted filesystems
 # that disallow in-place zip replacement).
 TMP=$(mktemp -d)
-mkdir -p "$TMP/pkg"
+mkdir -p "$TMP/pkg/data"
 trap 'rm -rf "$TMP"' EXIT
 # Normalise timestamps so identical content always produces an identical
 # archive — otherwise the SHA-256 in update.json changes on every rebuild.
-cp -r "$SRC"/. "$TMP/pkg"
+for f in "${FILES[@]}"; do cp "$(source_of "$f")" "$TMP/pkg/$f"; done
 find "$TMP/pkg" -exec touch -t 202001010000.00 {} +
 ( cd "$TMP/pkg" && zip -X -9 -q "$TMP/out.xpi" "${FILES[@]}" )
 unzip -tq "$TMP/out.xpi" >/dev/null
+# Exactly the files listed above, each the same as its source.
+diff <(printf '%s\n' "${FILES[@]}" | sort) <(unzip -Z1 "$TMP/out.xpi" | sort) \
+  || { echo "FAIL: the package does not hold the listed files"; exit 1; }
+for f in "${FILES[@]}"; do
+  unzip -p "$TMP/out.xpi" "$f" | cmp -s - "$(source_of "$f")" || { echo "FAIL: $f differs in the package"; exit 1; }
+done
 cp -f "$TMP/out.xpi" "$OUT"
 
 HASH=$(sha256sum "$OUT" | cut -d' ' -f1)
@@ -72,11 +81,29 @@ echo "Put this in update.json:"
 echo "  \"update_hash\": \"sha256:$HASH\""
 
 # ---- optional verification --------------------------------------------------
+# The tests run on a copy of the repository whose src/ is the unpacked package,
+# so they test what users install.
 if [ "${1:-}" = "--check" ]; then
   echo
-  for t in test-runaway test-peptides test-prefs test-hover test-userdict test-features test-menu test-settings test-fixes test-certainty test-review test-lifecycle test-upgrade test-uses test-glossary; do
-    printf '  %-16s ' "$t"
-    node "test/$t.js" >/dev/null 2>&1 && echo PASS || { echo FAIL; exit 1; }
+  mkdir "$TMP/repo"
+  cp -r test eval docs README.md CHANGELOG.md LICENSE build.sh "$TMP/repo"
+  unzip -q "$OUT" -d "$TMP/repo/$SRC"
+  failed=0
+  for t in test/test-*.js; do
+    name=$(basename "$t" .js)
+    if node "$TMP/repo/$t" >"$TMP/log" 2>&1; then
+      printf '  %-18s PASS  (%s checks)\n' "$name" "$(grep -c '^PASS' "$TMP/log")"
+    else
+      printf '  %-18s FAIL\n' "$name"
+      grep -v '^PASS' "$TMP/log" | sed 's/^/      /' | head -40
+      failed=1
+    fi
   done
-  node eval/score.js | tail -8
+  [ "$failed" = 0 ] || { echo; echo "FAIL: not every test passed"; exit 1; }
+  echo
+  if [ -n "$(ls corpus 2>/dev/null)" ]; then
+    node eval/score.js | tail -8
+  else
+    echo "Accuracy NOT checked: no paper texts in corpus/ (see eval/score.js)."
+  fi
 fi

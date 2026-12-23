@@ -55,8 +55,8 @@ meaning is:
 | Defined in this paper                                         | The paper defines it, and the abbreviation's letters match the words                                                                                |
 | Probable meaning: the words before the bracketed abbreviation | The paper introduces the abbreviation in brackets, but the letters don't match the words before it ("a rich medium (YPDA)") |
 | From X other papers in your library                           | The paper doesn't define it; your other papers do                                                                                                   |
-| Common term; not explicitly defined in this paper             | The paper doesn't define it; the plugin's own short list of common abbreviations does                                                               |
-| Usual meaning in PubMed; not defined in this paper            | The paper doesn't define it; most papers in PubMed that use it, in fields like this paper's, mean this                                              |
+| Common term; no definition found in this paper                | The paper doesn't define it; the plugin's own short list of common abbreviations does                                                               |
+| Usual meaning in PubMed; no definition found in this paper    | The paper doesn't define it; most papers in PubMed that use it, in fields like this paper's, mean this                                              |
 | Your own definition                                           | You defined it in Settings                                                                                                                          |
 
 **Say where each meaning comes from** in the settings (on by default) turns this line on
@@ -119,7 +119,9 @@ defining it. Researchers tend to read many papers from one field, where an abbre
 usually means the same thing. A meaning from your library is only used when the paper
 mentions what it is about, and never where the paper defines the abbreviation itself.
 Turning the setting off stops both remembering and using. **Forget learned definitions**,
-under it, clears what was learned so far. A paper's supplement counts as the same paper.
+under it, clears what was learned so far; the papers open at that moment are learned from
+again once you have closed and reopened them. What a paper taught goes when you delete it
+from Zotero. A paper's supplement counts as the same paper.
 
 ### Tools menu
 
@@ -129,7 +131,7 @@ the Settings window:
 | Menu item | What it does |
 |---|---|
 | Settings… | Opens the pane above |
-| Scan This PDF and Copy List | Copy the full list for the PDF in the reader (or, in the library, the selected item's PDF) to the clipboard |
+| Scan This PDF and Copy List | Read the PDF in the reader (or, in the library, the selected item's PDF) again and copy the full list to the clipboard |
 | 1 · Meanings | Off, Always or a key; where each meaning comes from; definitions from your other papers |
 | 2 · Database Links | Off, Always or a key; links under a meaning; which databases |
 | 3 · Where a Word Is Used | Off or a key; how many uses are listed |
@@ -183,9 +185,13 @@ entries stay easy to find and you still receive improvements to the shipped defa
   without its hyphens (`IL6`), `{raw}` the name with them (`IL-6`). A non-empty list here
   **replaces** the built-in databases.
 
+A database address has to start with `https://` or `http://`.
+
 The file must be valid JSON, so it cannot contain comments. If it has a mistake, the
 plugin says so in the settings pane, leaves the file untouched, and uses only the
-built-in dictionary until you fix it.
+built-in dictionary until you fix it. If only a part of it cannot be understood, the pane
+names that part and the rest is used. Before every change it makes, the plugin keeps the
+last version beside the file, as `abbreviations.json.bak`. To start over, delete both.
 
 Use **Reload from file** in the settings pane (or **Reload Abbreviations File** in the
 Tools menu) after editing; no restart required.
@@ -225,6 +231,8 @@ marked as such in the tooltip:
 3. **The curated glossary** of well-known abbreviations. Entries whose meaning depends
    on the field (EM, NTA, MHC, ER, TCA) appear only when words from their field occur in
    the paper; there, your other papers decide which of the glossary's meanings applies.
+   None appears where the paper writes out another meaning instead: DLS is not dynamic light
+   scattering in a paper on the dorsolateral striatum.
 4. **The PubMed glossary**: 22,000 abbreviations with the meanings papers in PubMed give
    them, how often each is used, and in which fields. Many have several: RT is mostly
    radiotherapy, but in chemistry room temperature. The abbreviations a paper does define
@@ -232,7 +240,8 @@ marked as such in the tooltip:
    doubt. For an abbreviation used only once, it has to leave almost none; a meaning that
    certain also replaces the words before a bracket from step 1.
 
-A definition the paper gives always wins. A meaning from your library, a field-dependent
+A definition the paper gives always wins. If it gives two, for two different things ("RT"
+for reverse transcription and room temperature), both are shown. A meaning from your library, a field-dependent
 glossary entry or the PubMed glossary never appears where the paper defines the
 abbreviation itself, even in words the detector cannot read, unless the paper also writes
 that meaning out.
@@ -255,8 +264,8 @@ Database Project, MEXT, Japan.* It is used under
 [CC BY 2.1 JP](https://creativecommons.org/licenses/by/2.1/jp/), and derives from
 MEDLINE/PubMed, a database of the U.S. National Library of Medicine. It was changed: it
 keeps the abbreviations defined in 100 papers or more, counts different wordings of one
-meaning together, and groups the research fields. How to rebuild it is in
-`eval/glossary/README.md`.
+meaning together, and groups the research fields. How it is made, and how often it is
+right, is in `eval/glossary/README.md`.
 
 The detection method extends the published Schwartz–Hearst algorithm, cited
 above; the implementation here is original.
@@ -269,19 +278,25 @@ Measured with the benchmark in `eval/benchmark/`, which has its own labelling ru
 
 | | dev (36 papers) | test (39 papers) |
 |---|---|---|
-| Defined abbreviations found | 91.9 % | 91.0 % (87.0–94.5) |
-| Meaning correct, when found | 95.9 % | 95.7 % (93.7–97.5) |
-| Undefined ones found through the glossaries | 95.1 % | 77.1 % (68.2–84.5) |
-| Outputs that are right (precision) | 99.1 % | 94.2 % (91.4–96.5) |
+| Defined in the paper: listed | 91.9 % | 91.3 % (87.3–94.8) |
+| … with the right meaning, of those listed | 95.2 % | 95.5 % (93.5–97.4) |
+| Never defined: listed, through the glossaries | 95.0 % | 76.5 % (67.7–84.2) |
+| … with the right meaning, of those listed | 98.4 % | 96.9 % (93.9–99.2) |
+| Listed, but not in the reference labels | 1.8 % | 6.6 % (4.0–9.5) |
 
-The ranges are 95 % intervals from resampling papers. On the test set, version 2.2.0
-scored 88.6 %, 96.3 %, 53.5 % and 94.1 %. The dev figures flatter this version: the
-curated glossary was extended from dev misses, and the dev labels were checked against
-this detector's output.
+The ranges are 95 % intervals from resampling papers. Taken together, 87 % of the
+abbreviations the test papers define, and 74 % of those they do not, are listed with the
+right meaning; with version 2.2.0 it was 85 % and 51 %. The dev figures flatter this
+version: the curated glossary was extended from dev misses, and the dev labels were checked
+against this detector's output.
 
-The PubMed glossary gives 259 meanings in the test papers, many of them for gene names
-and for abbreviations used once, which the table leaves out. Read one by one, 251 of them
-(97 %) are right.
+The last row says which abbreviations are listed, not whether their meanings are right.
+Nor are all meanings checked: a quarter of what is listed in the test papers is on the
+labels' ignore lists (names, units and the like). (Up to 2.2.0, this table gave the rest of
+the last row, 94 %, as "outputs that are right". It never measured that.)
+
+The PubMed glossary gives 260 meanings in the test papers, most of them not covered by the
+table. Read one by one, 252 of them (97 %) are right.
 
 These figures leave out definitions from other papers, which need a library.
 
@@ -307,8 +322,10 @@ this one does:
   settings file, `abbreviations.json`, and `library-definitions.json`, the
   abbreviations and meanings defined in the papers you opened (with each paper's
   Zotero item key), used by **Use definitions from my other papers**. Nothing else
-  from your papers is stored. Both are written through a temporary file, so a crash
-  cannot leave them half-written.
+  from your papers is stored. Both are written through a temporary file that then takes
+  their place, so a crash cannot leave them half-written; if that fails, the change is not
+  saved and the old file stays. Turning **Use definitions from my other papers** off keeps
+  the second file until you press **Forget learned definitions**.
 
 ## Development
 
@@ -328,9 +345,14 @@ node test/test-lifecycle.js  # startup and shutdown through bootstrap.js
 node test/test-upgrade.js    # updating from 2.1.0: settings and abbreviations file carry over
 node test/test-uses.js       # where a word is used: finding uses, the held key, the list and the jump
 node test/test-glossary.js   # the PubMed glossary: the file, choosing a meaning, what counts as a use
+node test/test-definitions.js # which definition wins, and every spelling of a short form
+node test/test-papers.js     # several papers at once, learning, forgetting, stopping
+node test/test-files.js      # the abbreviations file when things go wrong, and the Settings window
+node test/test-scoring.js    # the rules behind the accuracy figures
 
 node eval/benchmark/score.js dev <dir>   # accuracy on the benchmark (needs the texts)
 node eval/benchmark/intervals.js dev <dir>   # 95 % intervals, and old-vs-new differences
+node eval/glossary/reliability.js <dir>      # how often the PubMed glossary is right, by its score
 node eval/score.js           # accuracy against the older gold standard (needs a corpus)
 node eval/difftest.js A B    # prove a change leaves detection unchanged
 ```
@@ -361,7 +383,7 @@ filename in the `file` field, then run `node eval/score.js`.
 
 ```
 ./build.sh           # validate, package, print the SHA-256 for update.json
-./build.sh --check   # the above, plus the full test suite and accuracy run
+./build.sh --check   # the above, then every test on the files in the package
 ```
 
 The same `--check` run happens on GitHub for every push and pull request
@@ -382,8 +404,11 @@ Two things that are easy to get wrong when building the `.xpi`:
   zip -X -9 abbreviation-helper-<version>.xpi \
       manifest.json install.rdf bootstrap.js abbreviation.js prefs.js \
       settings.xhtml settings.js settings.css \
-      icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json
+      icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json \
+      data/NOTICE.txt LICENSE
 ```
+
+  All are in `src/` except `LICENSE`; `./build.sh` puts them together.
 
 `update.json` in the repo root is what `update_url` points at; bump the version
 and the release link there when you publish a new version. Everyone who has the

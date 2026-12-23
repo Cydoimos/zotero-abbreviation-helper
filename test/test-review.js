@@ -343,12 +343,13 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     const main = { libraryID: 1, key: 'MAIN0001', parentKey: 'PAPER001' };
     const supplement = { libraryID: 1, key: 'SUPP0001', parentKey: 'PAPER001' };
     const other = { libraryID: 1, key: 'OTHR0001', parentKey: 'PAPER002' };
-    env.H._detectAbbreviations('We measured the zinc zap tool (ZZT) twice. ZZT rose.', main);
+    const read = (text, item) => env.H._learnFrom(item, env.H._detectAbbreviations(text, item));
+    read('We measured the zinc zap tool (ZZT) twice. ZZT rose.', main);
     const fromSupplement = env.H._detectAbbreviations('The zinc and the zap of the tool. ZZT here. ZZT there.', supplement)
       .find(p => p.abbr === 'ZZT');
     check('a paper\'s supplement does not count as another paper', !fromSupplement || fromSupplement.certainty !== 'library',
       fromSupplement && fromSupplement.term);
-    env.H._detectAbbreviations('The zinc zap tool (ZZT) again. ZZT fell.', supplement);
+    read('The zinc zap tool (ZZT) again. ZZT fell.', supplement);
     const counted = env.H._detectAbbreviations('The zinc and the zap of the tool. ZZT here. ZZT there.', other)
       .find(p => p.abbr === 'ZZT');
     check('two PDFs of one paper count as one paper', counted && /from another paper/.test(counted.term), counted && counted.term);
@@ -361,7 +362,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     check('saves never overlap', !env.overlapped());
     check('the file is written', !!env.FS[LIBRARY]);
 
-    env.H._detectAbbreviations('A new probe tool (NPT) was used. NPT twice.', { libraryID: 1, key: 'NEW00001' });
+    read('A new probe tool (NPT) was used. NPT twice.', { libraryID: 1, key: 'NEW00001' });
     await env.H._forgetLibrary();
     await wait(env.H.LIBRARY_SAVE_DELAY + 50);
     check('"Forget learned definitions" empties memory', env.H._libraryPaperCount() === 0);

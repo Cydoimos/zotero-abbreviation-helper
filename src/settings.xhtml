@@ -46,13 +46,19 @@
       <vbox class="abbrev-settings-sub">
         <description class="abbrev-settings-hint">
           For abbreviations a paper uses without defining them. Learned from the
-          papers you open and kept on this computer.
+          papers you open, and kept on this computer until you forget them.
         </description>
+      </vbox>
+    </vbox>
+    <!-- Outside the options above: it also works while meanings are off. -->
+    <vbox class="abbrev-settings-sub">
+      <vbox class="abbrev-settings-sub">
         <hbox align="center">
           <html:button id="abbrev-settings-library-forget"
                        data-search-strings-raw="forget, library, learned">Forget learned definitions</html:button>
           <description id="abbrev-settings-library-count" class="abbrev-settings-inline-note"/>
         </hbox>
+        <description id="abbrev-settings-library-error" class="abbrev-settings-error"/>
       </vbox>
     </vbox>
 

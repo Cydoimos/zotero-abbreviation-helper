@@ -30,6 +30,7 @@ TOTAL_SLICES = [10**9, 900, 380, 220, 150, 112, 90, 74, 62, 54, 47, 42, 38, 34, 
 # Which pairs are asked for their co-occurring short forms: those with exactly
 # this many papers.
 SAMPLED = [21, 23, 24, 27, 31, 36, 43, 52, 64, 80, 101, 130]
+SAMPLE_LIMIT = 200000
 
 
 def ask(query):
@@ -79,9 +80,14 @@ def main(folder):
     save('pairfield.csv', sliced(PAIR_SLICES, (
         'select ?p ?a where {{ ?p a allie:PairCluster ; allie:frequency ?f ; allie:inResearchAreaOf ?a . '
         + in_slice + ') }}')))
-    save('cooccurring.csv', [row for f in SAMPLED for row in ask(
-        f'select ?p ?l where {{ ?p a allie:PairCluster ; allie:frequency "{f}" ; allie:cooccursWith ?c . '
-        '?c allie:hasMemberOf ?m . ?m rdfs:label ?l } limit 200000')])
+    together = []
+    for f in SAMPLED:
+        part = ask(f'select ?p ?l where {{ ?p a allie:PairCluster ; allie:frequency "{f}" ; allie:cooccursWith ?c . '
+                   f'?c allie:hasMemberOf ?m . ?m rdfs:label ?l }} limit {SAMPLE_LIMIT}')
+        if len(part) >= SAMPLE_LIMIT:
+            sys.exit(f'The sample of pairs with {f} papers was cut off; take another number.')
+        together += part
+    save('cooccurring.csv', together)
 
 
 if __name__ == '__main__':

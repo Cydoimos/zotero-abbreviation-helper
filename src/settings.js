@@ -35,14 +35,24 @@ var AbbrevSettings = {
         if (!root) return false;            // markup not inserted yet
         this._initialised = true;
         this.doc = document;
-        try {
-            this._fillModifierMenus();
-            this._wireButtons();
-            this.refresh();
-        } catch (e) {
-            this._log('Settings pane failed to initialise: ' + e);
+        // One part failing must not keep the others from working.
+        for (const part of ['_fillModifierMenus', '_wireButtons', '_followPlugin', 'refresh']) {
+            try { this[part](); } catch (e) { this._log('Settings pane, ' + part + ' failed: ' + e); }
         }
         return true;
+    },
+
+    /**
+     * Redraw the lists whenever what they show changes while the pane is
+     * open: the files are still being read when it opens right after Zotero
+     * starts, and an abbreviation can be ignored from the reader.
+     */
+    _followPlugin() {
+        const H = this.helper;
+        if (!H || !H.settingsPanes) return;
+        const refresh = () => this.refresh();
+        H.settingsPanes.add(refresh);
+        this.doc.defaultView.addEventListener('unload', () => H.settingsPanes.delete(refresh));
     },
 
     /** Rebuild everything driven by the abbreviations file. */
@@ -61,9 +71,9 @@ var AbbrevSettings = {
         const n = (H && H._libraryPaperCount) ? H._libraryPaperCount() : 0;
         const el = this._byId('abbrev-settings-library-count');
         if (el) el.textContent = n ? 'Learned from ' + n + (n === 1 ? ' paper' : ' papers') + ' so far.' : 'Nothing learned yet.';
-        // Nothing learned, nothing to forget; and like every option of
-        // meanings, it waits while meanings are off.
-        this._setDisabled('abbrev-settings-library-forget', !n || !this._isTicked('abbrev-settings-hover'));
+        // Nothing learned, nothing to forget. What was learned can be
+        // forgotten at any time, also while meanings are off.
+        this._setDisabled('abbrev-settings-library-forget', !n);
     },
 
     _forgetLibrary() {
@@ -72,13 +82,18 @@ var AbbrevSettings = {
         const n = H._libraryPaperCount ? H._libraryPaperCount() : 0;
         const question = 'Forget the definitions learned from ' + n + (n === 1 ? ' paper' : ' papers')
             + '? Papers you open from now on are learned from again while the setting is on.';
+        this._error('abbrev-settings-library-error', '');
         let ok = false;
         try { ok = Services.prompt.confirm(this.doc.defaultView, 'Abbreviation Helper', question); }
         catch (e) { this._log('No confirmation dialog: ' + e); }
         if (!ok) return;
         Promise.resolve(H._forgetLibrary())
-            .then(() => this._showLibraryCount())
-            .catch(e => this._log('Could not forget the learned definitions: ' + e));
+            .catch(e => {
+                this._log('Could not delete the learned definitions: ' + e);
+                this._error('abbrev-settings-library-error', 'They are no longer used, but their file could not be deleted: '
+                    + 'library-definitions.json, next to your abbreviations file. Delete it while Zotero is closed.');
+            })
+            .then(() => this._showLibraryCount());
     },
 
     /**
@@ -88,18 +103,20 @@ var AbbrevSettings = {
     _showFileStatus() {
         const H = this.helper;
         const problem = H && H.userFileError;
+        const leftOut = (H && H.dictionaries && H.dictionaries.leftOut) || [];
+        const whatToDo = 'Open it with "Open abbreviations file…" below, correct it, then press "Reload from file".';
         this._error('abbrev-settings-file-error', problem
             ? 'Your abbreviations file could not be read, so your own entries are not in use. '
-                + problem + ' Open it with "Open abbreviations file…" below, correct it, '
-                + 'then press "Reload from file". The plugin will not change the file until then.'
-            : '');
+                + problem + ' ' + whatToDo + ' The plugin will not change the file until then.'
+            : leftOut.length ? 'Part of your abbreviations file is not in use. ' + leftOut.slice(0, 5).join(' ')
+                + (leftOut.length > 5 ? ' (and ' + (leftOut.length - 5) + ' more)' : '') + ' ' + whatToDo : '');
     },
 
     /** Why a change was not saved, in the plugin's words when it has them. */
     _saveError(id, e, what) {
         this._log('Could not ' + what + ': ' + e);
         const H = this.helper;
-        this._error(id, (H && H._saveFailedMessage) ? H._saveFailedMessage() : 'Could not save that entry.');
+        this._error(id, (H && H._saveFailedMessage) ? H._saveFailedMessage(e) : 'Could not save that entry.');
         this._showFileStatus();
     },
 
@@ -199,11 +216,16 @@ var AbbrevSettings = {
         this._error('abbrev-settings-def-error', '');
         Promise.resolve(H._setUserDefinition(abbr, term))
             .then(() => {
-                abbrEl.value = '';
-                termEl.value = '';
+                this._clearIfStill(abbrEl, abbr);
+                this._clearIfStill(termEl, term);
                 this._buildDefinitionList();
             })
             .catch(e => this._saveError('abbrev-settings-def-error', e, 'add ' + abbr));
+    },
+
+    /** Empty a field once its entry is saved, unless something else is being typed by then. */
+    _clearIfStill(input, saved) {
+        if (String(input.value || '').trim() === saved) input.value = '';
     },
 
     /* ---- ignore list ----------------------------------------------------- */
@@ -245,7 +267,7 @@ var AbbrevSettings = {
         }
         this._error('abbrev-settings-ignore-error', '');
         Promise.resolve(H._ignoreAbbreviation(abbr))
-            .then(() => { input.value = ''; this._buildIgnoreList(); })
+            .then(() => { this._clearIfStill(input, abbr); this._buildIgnoreList(); })
             .catch(e => this._saveError('abbrev-settings-ignore-error', e, 'ignore ' + abbr));
     },
 
@@ -429,7 +451,7 @@ var AbbrevSettings = {
                 for (const control of this._controlsIn(dependent)) control.disabled = !on;
             }
         }
-        // The forget button has a rule of its own on top.
+        // The forget button has a rule of its own.
         this._showLibraryCount();
     },
 

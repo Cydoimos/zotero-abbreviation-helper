@@ -15,7 +15,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 function pdf(id, title) {
-  return { id, title, isAttachment: () => true, attachmentMIMEType: 'application/pdf', getFilePath: () => '/' + title + '.pdf' };
+  return { id, title, isAttachment: () => true, isPDFAttachment: () => true, getFilePath: () => '/' + title + '.pdf' };
 }
 
 /* A fake Zotero with one main window, reader tabs, a library selection, a PDF
@@ -237,7 +237,7 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     let rejected2 = false;
     try { await H._ignoreAbbreviation('XYZ'); } catch (e) { rejected2 = true; }
     check('B2 ignoring is refused too, file unchanged', rejected2 && env.FS[USER] === broken);
-    check('B2 the message explains what to do', /could not be read/.test(H._saveFailedMessage()));
+    check('B2 the message explains what to do', /Nothing was saved.*not valid JSON.*correct it/.test(H._saveFailedMessage()));
 
     env.FS[USER] = JSON.stringify({ userDefs: { MSA: 'Mannitol Salt agar' }, ignore: ['NEB'] });
     await H._reloadDictionaries(null);

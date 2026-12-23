@@ -95,7 +95,7 @@ function makeEnv(files, available) {
     check('an abbreviation the paper never defines gets its usual meaning', found && found.certainty === 'usual'
       && /^AMP-activated protein kinase \(usual meaning in PubMed/.test(found.term), JSON.stringify(found));
     check('the tooltip says where it is from', H._meaningAndOrigin(found.term, found.certainty).meaning === 'AMP-activated protein kinase'
-      && H._meaningAndOrigin(found.term, found.certainty).origin === 'Usual meaning in PubMed; not defined in this paper');
+      && H._meaningAndOrigin(found.term, found.certainty).origin === 'Usual meaning in PubMed; no definition found in this paper');
     check('one use is enough for a near-certain meaning', of('Images were taken by fMRI and compared.', 'fMRI').certainty === 'usual');
     check('but not for a likely one', !of('We measured the GDP of cells.', 'GDP', { commonKnownDefs: {} }));
     check('nor inside a compound, nor for two letters', !detect('The fMRI-EEG data and the ICU-XYZ code. By CT it was.').length,

@@ -72,10 +72,12 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   // ---------- 3. the plugin learns from one paper and uses it in another ----------
   const paperA = 'We measured the zinc zap tool (ZZT) in all samples. ZZT rose sharply.';
   const paperB = 'The zinc level and the zap of the tool were low. ZZT was stable. ZZT again.';
+  // What opening a paper does: detect, then learn.
+  const read = (H, text, item) => { const pairs = H._detectAbbreviations(text, item); H._learnFrom(item, pairs); return pairs; };
   let env = makeEnv({});
   env.H.init({ id: 'x', version: '1', rootURI: 'r://' });
   await env.H._dictionariesReady; await env.H._libraryReady;
-  env.H._detectAbbreviations(paperA, { libraryID: 1, key: 'AAAA1111' });
+  read(env.H, paperA, { libraryID: 1, key: 'AAAA1111' });
   const b = env.H._detectAbbreviations(paperB, { libraryID: 1, key: 'BBBB2222' }).find(p => p.abbr === 'ZZT');
   check('a definition from another paper is used', b && b.certainty === 'library' && /^zinc zap tool \(from another paper/.test(b.term), '-> ' + (b && b.term));
   env.H._flushLibrary();
@@ -93,7 +95,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   await env.H._dictionariesReady; await env.H._libraryReady;
   const off = env.H._detectAbbreviations(paperB, { libraryID: 1, key: 'BBBB2222' }).find(p => p.abbr === 'ZZT');
   check('with the setting off, other papers are not used', !off, '-> ' + (off && off.term));
-  env.H._detectAbbreviations('A new tool (NTL) was used. NTL twice.', { libraryID: 1, key: 'CCCC3333' });
+  read(env.H, 'A new tool (NTL) was used. NTL twice.', { libraryID: 1, key: 'CCCC3333' });
   env.H._flushLibrary();
   await new Promise(r => setTimeout(r, 10));
   check('with the setting off, nothing is learned', !JSON.parse(env.FS[LIBRARY]).items['1/CCCC3333/CCCC3333']);
@@ -102,8 +104,8 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   env = makeEnv({});
   const origin = t => env.H._meaningAndOrigin(t);
   check('tooltip: defined in this paper', origin('zinc zap tool').origin === 'Defined in this paper');
-  check('tooltip: common term', origin('deoxyribonucleic acid (common term; not explicitly defined in this paper)').meaning === 'deoxyribonucleic acid'
-    && /^Common term/.test(origin('deoxyribonucleic acid (common term; not explicitly defined in this paper)').origin));
+  check('tooltip: common term', origin('deoxyribonucleic acid (common term; no definition found in this paper)').meaning === 'deoxyribonucleic acid'
+    && /^Common term/.test(origin('deoxyribonucleic acid (common term; no definition found in this paper)').origin));
   check('tooltip: from the library', origin('zinc zap tool (from 2 other papers in your library)').origin === 'From 2 other papers in your library');
   check('tooltip: probable', /^Probable meaning/.test(origin(atf.term).origin) && origin(atf.term).meaning === 'cytoprotective transcription factor');
   check('tooltip: your own definition', env.H._meaningAndOrigin('my meaning', 'user').origin === 'Your own definition');

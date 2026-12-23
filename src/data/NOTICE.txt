@@ -1,0 +1,20 @@
+Data in this folder
+===================
+
+glossary.json (the PubMed glossary)
+
+  From Allie (http://allie.dbcls.jp/), a database developed by Integrated
+  Database Project, MEXT, Japan, licensed under CC BY 2.1 JP
+  (https://creativecommons.org/licenses/by/2.1/jp/).
+
+  Derived from MEDLINE/PubMed, a database of the U.S. National Library of
+  Medicine.
+
+  Changes: only frequent abbreviations and meanings are kept, different
+  spellings of a meaning are counted together, counts are turned into shares,
+  and research fields are grouped. How it is made:
+  https://github.com/Cydoimos/zotero-abbreviation-helper/tree/main/eval/glossary
+
+abbreviations.json (the plugin's own short list)
+
+  Part of the plugin, under the MIT License (see LICENSE).

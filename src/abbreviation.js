@@ -156,19 +156,39 @@ var HYPHENS = '\\-\u2010\u2011\u2012\u2013\u2014\u2212';
 // ("Müller", "β-actin", "∆G"), and what joins the parts of a short form
 // ("IL-6", "RAW264.7", "CD4/CD8"). In a character class.
 var WORD_SIGNS = '\\p{L}\\p{M}\\p{N}\u2206' + HYPHENS + '\u22c5\u00b7./';
-/** One spelling for signs that look alike: every hyphen, µ and μ, ß for β, ∆ and Δ. */
+/** One spelling for signs that look alike: every hyphen, every prime, µ and μ, ß for β, ∆ and Δ. */
 function plainSigns(s) {
-    return fixCharacters(s).replace(/[\u2010-\u2014\u2212]/g, '-')
+    return fixCharacters(s).replace(/[\u2010-\u2014\u2212]/g, '-').replace(/[\u2019\u2032]/g, "'")
         .replace(/\u00b5/g, '\u03bc').replace(/\u00df/g, '\u03b2').replace(/\u2206/g, '\u0394');
 }
 
-/** "EV" and "EVs" are one short form, and so are "IL-6" and "IL6" (see glossaryKey). */
-function sameShortForm(a, b) { return glossaryKey(singularShortForm(a) || a) === glossaryKey(singularShortForm(b) || b); }
-function pluralShortForms(abbr) {
+/** One key for the singular and plural and for every spelling: EVs is EV, and IL-6 is IL6 (see glossaryKey). */
+function shortFormKey(sf) { return glossaryKey(singularShortForm(sf) || sf); }
+function sameShortForm(a, b) { return shortFormKey(a) === shortFormKey(b); }
+
+/**
+ * The plurals of a short form. All in capitals ("LNPS", in a heading) only
+ * from three letters on: SDS is not the plural of SD, nor EMS that of EM; and
+ * not where that is a name of its own: AIDS is not the plural of AID.
+ */
+function pluralShortForms(abbr, isName) {
     if (!abbr || singularShortForm(abbr) || abbr.endsWith('s')) return [];
-    // All in capitals ("LNPS", in a heading) only from three letters on: SDS
-    // is not the plural of SD, nor EMS that of EM.
-    return abbr.length > 2 ? [abbr + 's', abbr + 'S'] : [abbr + 's'];
+    return abbr.length > 2 && !(isName && isName(abbr + 'S')) ? [abbr + 's', abbr + 'S'] : [abbr + 's'];
+}
+
+/** An entry of an object used as a table: "constructor" is a word, not an entry. */
+function own(table, key) { return table && Object.hasOwn(table, key) ? table[key] : undefined; }
+
+/** What the glossaries say a short form can mean: the curated one, then PubMed's. */
+function glossaryMeanings(sf, dicts) {
+    return (own(dicts.commonKnownDefs, sf) || []).map(o => o.term)
+        .concat(readGlossaryEntry(own((dicts.pubmed || {}).terms, glossaryKey(sf))).map(m => m.term));
+}
+
+/** Is `plural` ("AIDS") known by other meanings than `abbr` ("AID"), so not its plural? */
+function isNameOfItsOwn(plural, abbr, dicts) {
+    const meanings = glossaryMeanings(plural, dicts), ofAbbr = glossaryMeanings(abbr, dicts);
+    return meanings.length > 0 && !meanings.some(m => ofAbbr.some(other => sameMeaning(m, other)));
 }
 
 /**
@@ -643,13 +663,14 @@ function cleanText(text) {
 function dropReferences(text) {
     const lines = text.split('\n');
     const kind = lines.map(l => l.length < 40 ? null : isReferenceLine(l));
-    // Short lines (headings, page numbers) follow their neighbours.
+    // A run of short lines (headings, page numbers) belongs to the references
+    // when the lines before and after it do.
     for (let i = 0; i < lines.length; i++) {
         if (kind[i] !== null) continue;
-        let a = i - 1, b = i + 1;
-        while (a >= 0 && kind[a] === null) a--;
-        while (b < lines.length && kind[b] === null) b++;
-        kind[i] = a >= 0 && b < lines.length && kind[a] === true && kind[b] === true;
+        let end = i;
+        while (end < lines.length && kind[end] === null) end++;
+        kind.fill(i > 0 && end < lines.length && kind[i - 1] && kind[end], i, end);
+        i = end;
     }
     const out = [];
     for (let i = 0; i < lines.length; i++) {
@@ -778,7 +799,7 @@ function bracketCandidates(text, add) {
     for (const g of bracketGroups(text)) {
         if (NOT_A_DEFINITION.test(g.content)) continue;
         const { whole, parts } = splitBracketContent(g.content);
-        if (!whole) continue;
+        if (!whole || !parts.length) continue;      // "(;)"
         const math = mathBracket(text, g.open);
         if (math === 'operator') continue;
         const first = parts[0], last = parts[parts.length - 1];
@@ -1031,8 +1052,12 @@ function withoutLead(term) {
         .replace(/^\d+[\s\-\u2010-\u2014]*(?=(?:base[\s-]?pairs?|nucleotides?|kilobases?|amino[\s-]acids?)$)/i, '');
 }
 
-/** Accept or reject one candidate; returns the long form to keep, or ''. */
-function judgeCandidate(sf, text, mode, kind, known) {
+/**
+ * Accept or reject one candidate; returns the long form to keep, or ''.
+ * `known` gives a short form's meanings in the curated dictionaries, and
+ * `listed` those in PubMed.
+ */
+function judgeCandidate(sf, text, mode, kind, known, listed) {
     if (kind === 'list') return text;
     const a = alignLongForm(sf, text, mode);
     const rule = ACCEPT[kind];
@@ -1042,12 +1067,12 @@ function judgeCandidate(sf, text, mode, kind, known) {
         // A dictionary meaning written out here that contains the aligned
         // span is the fuller reading: "half maximal inhibitory concentration
         // (IC50)", where the alignment alone finds "inhibitory concentration".
-        const fuller = known ? knownMeaningInText(text, known(sf)) : '';
+        const fuller = knownMeaningInText(text, known(sf));
         return fuller.length > a.longForm.length && flatten(fuller).includes(flatten(a.longForm)) ? fuller : a.longForm;
     }
-    // A dictionary meaning written out right there counts as alignment: the
-    // dictionary normalises definitions the paper provides.
-    return known ? knownMeaningInText(text, known(sf)) : '';
+    // A meaning known from elsewhere and written out right there counts as
+    // alignment: "methanol (MeOH)".
+    return knownMeaningInText(text, known(sf)) || knownMeaningInText(text, listed(sf));
 }
 
 /**
@@ -1121,9 +1146,9 @@ function knownMeaningInText(text, meanings) {
 // comes from travels with it (tooltips, the copied list).
 var NOTES = {
     probable: 'probable meaning: the words before the bracketed abbreviation',
-    common: 'common term; not explicitly defined in this paper',
-    commonSeveral: 'common possible meanings; not explicitly defined in this paper',
-    usual: 'usual meaning in PubMed; not defined in this paper'
+    common: 'common term; no definition found in this paper',
+    commonSeveral: 'common possible meanings; no definition found in this paper',
+    usual: 'usual meaning in PubMed; no definition found in this paper'
 };
 
 /**
@@ -1139,8 +1164,9 @@ var NOTES = {
  * @param {{staticDefs:Object, commonKnownDefs:Object, userDefs?:Object, ignore?:string[],
  *          library?:Object<string, Array<{term:string, papers:number}>>,
  *          pubmed?:{terms:Object<string, string>, fields:number[][]}}} dicts
- * @returns {Array<{abbr:string, term:string, source:string, certainty:string}>} source is the kind
- *   of evidence ('forward', 'list', ..., 'probable', 'library', 'common-known', 'pubmed' or 'user').
+ * @returns {Array<{abbr:string, term:string, source:string, certainty:string, several?:boolean}>} source
+ *   is the kind of evidence ('forward', 'list', ..., 'probable', 'library', 'common-known', 'pubmed' or
+ *   'user'); several is set when the paper defines the short form as two things ("a / b").
  */
 function detectAbbreviations(text, dicts) {
     const staticDefs = dicts.staticDefs || {};
@@ -1148,9 +1174,10 @@ function detectAbbreviations(text, dicts) {
     const raw = String(text || '');
     const clean = cleanText(raw);
     const body = dropReferences(clean);
-    // Every dictionary meaning of a short form (or of its singular).
+    // Every dictionary meaning of a short form (or of its singular), and those in PubMed.
     const known = sf => [sf, singularShortForm(sf) || sf]
-        .flatMap(k => [staticDefs[k], ...(glossary[k] || []).map(o => o.term)]).filter(Boolean);
+        .flatMap(k => [own(staticDefs, k), ...(own(glossary, k) || []).map(o => o.term)]).filter(Boolean);
+    const listed = sf => readGlossaryEntry(own((dicts.pubmed || {}).terms, shortFormKey(sf))).map(m => m.term);
 
     // 1. Every candidate definition, scored where it stands.
     const accepted = new Map();     // key -> { abbr, term, source, rank, pos }
@@ -1170,17 +1197,28 @@ function detectAbbreviations(text, dicts) {
             const k = singularShortForm(sf) || sf;
             if (!firstBracket.has(k) || firstBracket.get(k).pos > pos) firstBracket.set(k, { sf, window: lfText, pos });
         }
-        const term = withoutLead(judgeCandidate(sf, lfText, mode, kind, known));
+        const term = withoutLead(judgeCandidate(sf, lfText, mode, kind, known, listed));
         if (!term || term.length > 160 || !/\p{L}{3}/u.test(term)) return;
         // "shown as bars (A&B)": the ampersand has to stand for an "and".
         if (sf.includes('&') && !/&|\band\b/i.test(term)) return;
         if (kind === 'key' && isAuthor(term)) return;
         if (term.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase() === sf.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()) return;
-        const key = singularShortForm(sf) || sf;
-        const prev = accepted.get(key);
-        const rank = RANK[kind];
-        if (prev && (prev.rank < rank || (prev.rank === rank && prev.pos <= pos))) return;
-        accepted.set(key, { abbr: sf, term, source: kind, rank, pos });
+        // One meaning for the singular and the plural, unless the paper gives
+        // them two: "extracellular vesicles (EVs)" and "expected value (EV)".
+        let key = singularShortForm(sf) || sf;
+        const other = accepted.get(key);
+        if (other && other.abbr !== sf && !shareAWord(other.term, term)) key += ' as ' + sf;
+        // List entries are taken as they are, but their letters may not fit.
+        const confirmed = kind === 'list' ? !!judgeCandidate(sf, term, 'both', 'key', known, listed) : kind !== 'reverse';
+        const found = { abbr: sf, term, source: kind, rank: RANK[kind], pos, confirmed }, prev = accepted.get(key);
+        let [best, second] = !prev || found.rank < prev.rank || (found.rank === prev.rank && pos < prev.pos) ? [found, prev] : [prev, found];
+        if (second && !shareAWord(best.term, second.term)) {
+            // "CC, stray text" in a list, but "cell culture (CC)" in the text.
+            if (second.confirmed && !best.confirmed) best = second;
+            // One short form for two things: "RT, reverse transcription; RT, room temperature".
+            else if (second.confirmed) best.second = best.second || second.term;
+        }
+        accepted.set(key, best);
     };
     listCandidates(clean, add);
     keyCandidates(body, add);
@@ -1188,7 +1226,7 @@ function detectAbbreviations(text, dicts) {
     bracketCandidates(body, add);
     phraseCandidates(body, add);
 
-    const counts = countTokens(body, t => !!(staticDefs[t] || glossary[t]), t => attempted.has(t));
+    const counts = countTokens(body, t => !!(own(staticDefs, t) || own(glossary, t)), t => attempted.has(t));
     // Uses of a short form written on its own, and inside compounds.
     const countOf = sf => {
         if (/^[\p{L}\p{N}][\p{L}\p{N}\-\u2010\u2011/.']*$/u.test(sf)) return counts.alone.get(sf) || 0;
@@ -1196,14 +1234,20 @@ function detectAbbreviations(text, dicts) {
         return (body.match(re) || []).length;
     };
     const compoundUses = sf => counts.inCompounds.get(sf) || 0;
-    const forms = sf => [sf, singularShortForm(sf) || sf, ...pluralShortForms(sf)];
+    const formsOf = new Map();
+    const forms = sf => {
+        if (!formsOf.has(sf)) {
+            formsOf.set(sf, [sf, singularShortForm(sf) || sf, ...pluralShortForms(sf, plural => isNameOfItsOwn(plural, sf, dicts))]);
+        }
+        return formsOf.get(sf);
+    };
 
     // 2. A short form the paper puts in brackets on first use, without a
     //    definition the letters confirm: the phrase before the bracket is
     //    probably its meaning ("a cytoprotective transcription factor (ATF4)").
     //    Not where a curated meaning holds in every field.
     for (const [k, b] of firstBracket) {
-        if (accepted.has(k) || !isAbbreviationLike(b.sf) || (glossary[k] || []).some(o => o.ambiguity === 'low')) continue;
+        if (accepted.has(k) || !isAbbreviationLike(b.sf) || (own(glossary, k) || []).some(o => o.ambiguity === 'low')) continue;
         const first = body.search(new RegExp('(?:^|[^\\p{L}\\p{N}])' + escapeRegExp(b.sf) + '(?=$|[^\\p{L}\\p{N}])', 'u'));
         if (first >= 0 && first < b.pos - b.sf.length - 2) continue;      // used before: not where it is introduced
         if (countOf(b.sf) + forms(b.sf).slice(2).reduce((n, f) => n + countOf(f), 0) < 2) continue;
@@ -1216,6 +1260,7 @@ function detectAbbreviations(text, dicts) {
         .sort((a, b) => a.pos - b.pos)
         .map(p => p.source === 'probable'
             ? { abbr: p.abbr, term: p.term + ' (' + NOTES.probable + ')', source: 'probable', certainty: 'probable' }
+            : p.second ? { abbr: p.abbr, term: p.term + ' / ' + p.second, source: p.source, certainty: 'defined', several: true }
             : { abbr: p.abbr, term: p.term, source: p.source, certainty: 'defined' });
 
     // Short forms the paper uses at least twice without defining them get a
@@ -1235,12 +1280,15 @@ function detectAbbreviations(text, dicts) {
 
     // 3. Definitions from the user's other papers (dicts.library: short form
     //    -> [{ term, papers }]), the meanings used in the user's own field.
+    //    Most of the thousands kept are not in this paper, so that is asked first.
+    const isInText = sf => (/[\s&]/.test(sf) ? body.includes(sf)
+        : [sf, sf + 's', sf + 'S'].some(form => counts.alone.has(form) || counts.inCompounds.has(form)));
     for (let [abbr, options] of Object.entries(dicts.library || {})) {
-        if (!options || !options.length || isTaken(abbr) || !usedTwice(abbr)) continue;
+        if (!options || !options.length || !isInText(abbr) || isTaken(abbr) || !usedTwice(abbr)) continue;
         // Where the glossary knows the short form, the library only chooses
         // among the glossary's meanings (the one the user's field uses); a
         // meaning the glossary does not list is not trusted over it.
-        const curated = (glossary[abbr] || []).map(o => o.term);
+        const curated = (own(glossary, abbr) || []).map(o => o.term);
         if (curated.length) options = options.filter(o => curated.some(t => sameMeaning(t, o.term)))
             .map(o => ({ term: curated.find(t => sameMeaning(t, o.term)), papers: o.papers }));
         // The meaning must belong to this paper's subject: every content word
@@ -1268,6 +1316,9 @@ function detectAbbreviations(text, dicts) {
         if (!options || !options.length || isTaken(abbr) || !usedTwice(abbr)) continue;
         const selfDefined = selfDefinedHere(abbr);
         const terms = [];
+        // Not where the paper writes out another of its meanings and never this
+        // one: DLS in a paper on the dorsolateral striatum.
+        if (listed(abbr).some(writtenOut) && !options.some(o => writtenOut(o.term))) continue;
         for (const opt of options) {
             if (opt.ambiguity === 'low') {
                 if (!terms.includes(opt.term)) terms.push(opt.term);
@@ -1295,22 +1346,21 @@ function detectAbbreviations(text, dicts) {
     if (dicts.pubmed) {
         const { fields, terms } = dicts.pubmed;
         const fieldsHere = fieldsOfPaper(accepted.values(), dicts.pubmed);
-        const keyOf = sf => glossaryKey(singularShortForm(sf) || sf);
-        const takenKeys = new Set([...taken].map(keyOf));
+        const takenKeys = new Set([...taken].map(shortFormKey));
         // A probable meaning, only the words before a bracket, gives way to one
         // that is nearly certain (mtDNA is not a "prokaryotic genome").
-        const probable = new Map(pairs.filter(p => p.certainty === 'probable').map(p => [keyOf(p.abbr), p]));
+        const probable = new Map(pairs.filter(p => p.certainty === 'probable').map(p => [shortFormKey(p.abbr), p]));
         // Where the paper defines the parts of a compound itself (EGFR and TKI
         // of EGFR-TKI), its own words explain it.
-        const own = new Map([...accepted.values()].map(p => [singularShortForm(p.abbr) || p.abbr, flatten(p.term).replace(/s$/, '')]));
+        const defined = new Map([...accepted.values()].map(p => [singularShortForm(p.abbr) || p.abbr, flatten(p.term).replace(/s$/, '')]));
         const definedInParts = (sf, term) => sf.split(/[-/]/).filter(part => /\p{Lu}/u.test(part))
-            .every(part => own.has(part) && flatten(term).includes(own.get(part)));
+            .every(part => defined.has(part) && flatten(term).includes(defined.get(part)));
         // "ALL patients" is about all of them, not about leukemia.
         const ordinary = new Set(body.match(/(?<![\p{L}\p{N}./@_-])\p{Ll}{2,}(?![\p{L}\p{N}/@_-]|\.\p{L})/gu));
         for (const [key, use] of glossaryUses(body, terms, sf => attempted.has(sf))) {
             const guess = probable.get(key);
             if (!use.inSentence || (takenKeys.has(key) && !guess)) continue;
-            const { term, certainty } = chooseMeaning(readGlossaryEntry(terms[key]), fieldsHere, fields, writtenOut);
+            const { term, certainty } = chooseMeaning(readGlossaryEntry(own(terms, key)), fieldsHere, fields, writtenOut);
             if (certainty < (guess ? NEARLY_CERTAIN : howSure(key, use, ordinary.has(key.toLowerCase())))) continue;
             if (!guess && [...use.spellings].some(selfDefinedHere) && !writtenOut(term)) continue;
             if (guess) pairs.splice(pairs.indexOf(guess), 1);
@@ -1322,13 +1372,17 @@ function detectAbbreviations(text, dicts) {
     }
 
     // 6. The user's own definitions win, for short forms the paper uses. A
-    //    definition of "EV" also covers a paper that writes "EVs", and one of
-    //    "IL-6" a paper that writes "IL6".
-    for (const [abbr, term] of Object.entries(dicts.userDefs || {})) {
-        if (!abbr || !term) continue;
-        for (const p of pairs) if (sameShortForm(p.abbr, abbr)) Object.assign(p, { term, source: 'user', certainty: 'user' });
-        const listed = forms(abbr).some(form => pairs.some(p => p.abbr === form));
-        if (!listed && forms(abbr).some(countOf)) pairs.push({ abbr, term, source: 'user', certainty: 'user' });
+    //    definition of "EV" also covers a paper that writes "EVs" or only
+    //    "EV-mediated", and one of "IL-6" a paper that writes "IL6".
+    const userDefs = Object.entries(dicts.userDefs || {}).filter(([abbr, term]) => abbr && term);
+    const written = new Set();
+    if (userDefs.length) for (const use of [...counts.alone.keys(), ...counts.inCompounds.keys()]) written.add(shortFormKey(use));
+    for (const [abbr, term] of userDefs) {
+        const same = pairs.filter(p => sameShortForm(p.abbr, abbr));
+        for (const p of same) Object.assign(p, { term, source: 'user', certainty: 'user' });
+        if (!same.length && (written.has(shortFormKey(abbr)) || forms(abbr).some(countOf))) {
+            pairs.push({ abbr, term, source: 'user', certainty: 'user' });
+        }
     }
     // Ignoring a short form ignores its singular, plural and other spellings too.
     const ignored = dicts.ignore || [];
@@ -1343,7 +1397,7 @@ function glossaryKey(sf) {
     return plainSigns(sf).replace(/[\u0370-\u03ff]/gu, c => GREEK_NAMES[c.toLowerCase()] || c)
         .replace(HYPHEN_IN_KEY, '');
 }
-var HYPHEN_IN_KEY = new RegExp('(?<=\\d)-|-(?=\\d|' + Object.values(GREEK_NAMES).join('|') + ')', 'g');
+var HYPHEN_IN_KEY = new RegExp("(?<=[\\d'])-|-(?=\\d|" + Object.values(GREEK_NAMES).join('|') + ')', 'g');
 
 // ---- the glossary drawn from PubMed (data/glossary.json) -----------------------------
 //
@@ -1368,7 +1422,8 @@ var BACK_MATTER = new RegExp('(?:^|\\n)[ \\t]*(?:[\\d.]+[ \\t]+)?(?:Authors?[\'\
  * The words of a text that the glossary knows and that are used as
  * abbreviations, by glossary key: { spellings, n (how many uses), inSentence
  * (not only among the letters of figures and headings), alone (not only inside
- * compounds) }. Inside a compound, each known part counts, as the PBS of
+ * compounds) }. One can go on after a space, a prime or a point ("Ang II",
+ * "3'-UTR", "PM2.5"). Inside a compound, each known part counts, as the PBS of
  * "PBS-treated". Not counted are the start of a longer name or code (ALG-1,
  * GCF_0096, CRC 392), authors' initials in the back matter, and codons (AGU)
  * where the paper gives sequences: elsewhere, ANA is an antibody.
@@ -1381,7 +1436,7 @@ function glossaryUses(text, terms, isDefinedHere) {
     const count = (sf, inSentence, alone) => {
         if ((sf.match(/\p{Lu}/gu) || []).length < 2 || !looksLikeShortForm(sf) || (hasSequences && /^[ACGTUN]{3,}$/.test(sf))) return false;
         const single = singularShortForm(sf) || sf, key = glossaryKey(single);
-        if (!terms[key]) return false;
+        if (!own(terms, key)) return false;
         const use = uses.get(key) || { spellings: new Set(), n: 0, inSentence: false, alone: false };
         use.spellings.add(plainSigns(single));
         use.n++;
@@ -1391,9 +1446,21 @@ function glossaryUses(text, terms, isDefinedHere) {
         return true;
     };
     const joint = '[' + HYPHENS + '/]';
-    const WORD = new RegExp('(?<![\\p{L}\\p{N}_])[\\p{L}\\p{N}]+(?:' + joint + '[\\p{L}\\p{N}]+)*(?![\\p{L}\\p{N}_])', 'gu');
+    const word = '[\\p{L}\\p{N}]+(?:' + joint + '[\\p{L}\\p{N}]+)*(?![\\p{L}\\p{N}_])';
+    const WORD = new RegExp('(?<![\\p{L}\\p{N}_])' + word, 'gu'), GOES_ON = new RegExp("^(?:\\s|['\u2019\u2032]-?|\\.)" + word, 'u');
+    const LAST_PART = new RegExp(joint + '[^' + HYPHENS + '/]*$');
+    let from = 0;
     for (const match of prose.matchAll(WORD)) {
-        const word = match[0], end = match.index + word.length;
+        if (match.index < from) continue;       // part of the last one
+        let word = match[0], end = match.index + word.length;
+        if (!/[\p{Lu}\d]/u.test(word)) continue;
+        // The longest known one: "PM2.5" of "PM2.5-bound".
+        let rest = (GOES_ON.exec(prose.slice(end, end + 25)) || [''])[0].replace(/^\s/, ' ');
+        while (rest && !own(terms, glossaryKey(word + rest))) rest = rest.slice(0, Math.max(0, rest.search(LAST_PART)));
+        if (rest) {
+            word += rest;
+            end = from = end + rest.length;
+        }
         if (!/\p{Lu}/u.test(word) || /^ \d/.test(prose.slice(end, end + 2))) continue;     // not "CRC 392"
         const before = prose.slice(Math.max(0, match.index - 30), match.index), after = prose.slice(end, end + 30);
         const inSentence = /(?<![\p{L}\p{N}])\p{Ll}{2,}[ ,(]+$/u.test(before) || /^[ ,)]+\p{Ll}{2,}(?![\p{L}\p{N}])/u.test(after);
@@ -1417,7 +1484,7 @@ function glossaryUses(text, terms, isDefinedHere) {
 function fieldsOfPaper(definitions, { fields, terms }) {
     const votes = fields.map(() => 0);
     for (const { abbr, term } of definitions) {
-        const known = readGlossaryEntry(terms[glossaryKey(singularShortForm(abbr) || abbr)]).find(m => sameMeaning(m.term, term));
+        const known = readGlossaryEntry(own(terms, shortFormKey(abbr))).find(m => sameMeaning(m.term, term));
         if (known && known.field >= 0) votes[known.field]++;
     }
     return votes;
@@ -1428,7 +1495,10 @@ function fieldsOfPaper(definitions, { fields, terms }) {
 // the benchmark's dev papers and predicting them.
 var FIELD_WEIGHT = 3, WRITTEN_OUT_WEIGHT = 20;
 
-var NEARLY_CERTAIN = 0.95;
+// Limits for how certain a meaning is: a score between 0 and 1 that ranks the
+// meanings of one short form. It is not the chance of being right; how often
+// it was at each limit is in eval/glossary/README.md.
+var LIKELY = 0.8, NEARLY_CERTAIN = 0.95;
 
 /**
  * How certain a meaning must be to be shown. At these limits about 19 in 20
@@ -1439,7 +1509,7 @@ var NEARLY_CERTAIN = 0.95;
 function howSure(key, { n, alone }, isOrdinaryWord) {
     if (n < (isOrdinaryWord ? 3 : 1)) return Infinity;
     if (n < 2) return alone && key.length > 2 ? NEARLY_CERTAIN : Infinity;
-    return key.length > 2 ? 0.8 : 0.9;
+    return key.length > 2 ? LIKELY : 0.9;
 }
 
 /**
@@ -1473,8 +1543,30 @@ function hasContextSupport(option, lowerBody) {
 /** Two spellings of one meaning: case, hyphens, spaces and a plural -s aside. */
 function sameMeaning(a, b) { return flatten(a).replace(/s$/, '') === flatten(b).replace(/s$/, ''); }
 
+/**
+ * Do two meanings have a word in common, in any form of it (enriched,
+ * enrichment)? If not, they are two different things rather than two wordings.
+ */
+function shareAWord(a, b) {
+    const stems = s => (s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !FUNCTION_WORDS.has(w))
+        .map(w => w.replace(/s$/, '').slice(0, 5));
+    const ofA = new Set(stems(a));
+    return stems(b).some(w => ofA.has(w));
+}
+
 /** Lowercase letters and digits only, for comparing spellings. */
 function flatten(s) { return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
+
+// The sections of an abbreviations file.
+var SECTIONS = { userDefs: 'entries', ignore: 'list', databases: 'list', staticDefs: 'entries', commonKnownDefs: 'entries' };
+
+/** What is wrong with the shape of one of these sections, in words, or ''. A missing one is fine. */
+function sectionProblem(name, value) {
+    if (value == null) return '';
+    const isList = Array.isArray(value);
+    if (SECTIONS[name] === 'list') return isList ? '' : '"' + name + '" has to be a list in square brackets, such as ["NEB"].';
+    return typeof value === 'object' && !isList ? '' : '"' + name + '" has to have its entries in braces, such as { "ABC": "meaning" }.';
+}
 
 /** Store a value as the newest entry of a Map, dropping the oldest past `limit`. */
 function keepRecent(map, key, value, limit) {
@@ -1647,16 +1739,21 @@ function ordinaryWords(text) {
 /**
  * The text of each page (index 0 is the PDF's first page), cleaned as for
  * detection: running headers and footers removed, all whitespace single
- * spaces. A word broken over two lines keeps its hyphen.
+ * spaces. A word broken over two lines keeps its hyphen. The last text's pages
+ * are kept: one word after another is looked up in the same paper.
  */
 function pageTexts(text) {
+    if (lastPages.text === text) return lastPages.pages;
     const lines = fixCharacters(text).split('\n');
     const headers = runningHeaderLines(lines);
     // A header line goes, but its page breaks stay, so page numbers hold.
-    return lines.map((l, i) => headers.has(i) ? l.replace(/[^\f]/g, '') : l).join('\n')
+    const pages = lines.map((l, i) => headers.has(i) ? l.replace(/[^\f]/g, '') : l).join('\n')
         .split('\f')
         .map(page => page.replace(/-\n(?=\p{Ll})/gu, '-').replace(/\s+/g, ' ').trim());
+    lastPages = { text, pages };
+    return pages;
 }
+var lastPages = { text: null, pages: [] };
 
 /**
  * The words around a match: back to the start of its sentence and on to its
@@ -1688,51 +1785,67 @@ function wordsAround(page, start, end, count) {
 
 /** The pattern of a short form as text, with any of the signs that look alike in it. */
 function signPattern(shortForm) {
-    return escapeRegExp(shortForm)
-        .replace(/\\?[-\u2010-\u2014\u2212]/g, '[' + HYPHENS + ']')
-        .replace(/['\u2019\u2032`]/g, "['\u2019\u2032`]")
-        .replace(/[\u00b5\u03bc]/g, '[\u00b5\u03bc]').replace(/[\u00df\u03b2]/g, '[\u00df\u03b2]')
-        .replace(/[\u2206\u0394]/g, '[\u2206\u0394]').replace(/\s*&\s*/g, '\\s*&\\s*');
+    const alike = ['-\u2010\u2011\u2012\u2013\u2014\u2212', "'\u2019\u2032`", '\u00b5\u03bc', '\u00df\u03b2', '\u2206\u0394'];
+    return Array.from(shortForm, sign => {
+        const signs = alike.find(set => set.includes(sign));
+        return signs ? '[' + signs.replace('-', '\\-') + ']' : escapeRegExp(sign);
+    }).join('').replace(/\s*&\s*/g, '\\s*&\\s*');
+}
+
+/**
+ * The same for every spelling glossaryKey() takes as one: IL-6 and IL6, TNF-α,
+ * TNFα and TNF-alpha.
+ */
+function spellingPattern(shortForm) {
+    const isSign = piece => /^[\d\u0370-\u03ff]/.test(piece);
+    const pieces = plainSigns(shortForm).match(/\d+'?|[\u0370-\u03ff]|-|[^\d\u0370-\u03ff-]+/gu) || [];
+    return pieces.map((piece, i) => {
+        const last = pieces[i - 1], next = pieces[i + 1];
+        // A hyphen next to a number or a Greek letter may be there or not.
+        if (piece === '-') return last && next && (isSign(last) || isSign(next)) ? '[' + HYPHENS + ']?' : '[' + HYPHENS + ']';
+        const name = own(GREEK_NAMES, piece.toLowerCase());
+        return (last && last !== '-' && (isSign(last) || isSign(piece)) ? '[' + HYPHENS + ']?' : '')
+            + (name ? '(?:' + signPattern(piece) + '|' + name + ')' : signPattern(piece));
+    }).join('');
 }
 
 /**
  * A pattern for a word as a whole word, in its singular and plural forms and
- * with any kind of dash, or null for no word.
+ * in any spelling, or null for no word (`isName`: see pluralShortForms).
  */
-function usesPattern(word) {
-    const w = String(word || '').trim();
+function usesPattern(word, isName) {
+    const w = fixCharacters(word).trim();       // nothing, if it is only a soft hyphen
     if (!w) return null;
     // Longest form first, so "EVs" is not found as "EV" followed by "s".
-    const forms = [...new Set([w, singularShortForm(w) || w, ...pluralShortForms(w)])]
+    const forms = [...new Set([w, singularShortForm(w) || w, ...pluralShortForms(w, isName)])]
         .sort((a, b) => b.length - a.length)
-        .map(signPattern);
+        .map(spellingPattern);
     return new RegExp('(?<![\\p{L}\\p{N}])(?:' + forms.join('|') + ')(?![\\p{L}\\p{N}])', 'gu');
 }
 
 /**
  * Where a word is used: how often, and its first `limit` uses, each with its
- * page (0-based), which use of the word on that page it is, the form found
- * and the words around it. The singular and plural count ("EV", "EVs"), and
- * so do uses inside compounds ("EV-derived"); case matters.
+ * page (0-based), the form found and the words around it. The singular, the
+ * plural and every spelling count ("EV", "EVs"; "IL-6", "IL6"), and so do uses
+ * inside compounds ("EV-derived"); case matters.
  *
- * @returns {{ total: number, uses: Array<{pageIndex: number, nthOnPage: number,
+ * @returns {{ total: number, uses: Array<{pageIndex: number,
  *            match: string, before: string, after: string}> }}
  */
-function findUses(text, word, limit, contextWords) {
-    const re = usesPattern(word);
+function findUses(text, word, limit, contextWords, isName) {
+    const re = usesPattern(word, isName);
     if (!re) return { total: 0, uses: [] };
     const uses = [];
     let total = 0;
     pageTexts(text).forEach((page, pageIndex) => {
-        let m, nth = 0;
+        let m;
         re.lastIndex = 0;
         while ((m = re.exec(page))) {
             total++;
             if (uses.length < limit) {
                 const around = wordsAround(page, m.index, m.index + m[0].length, contextWords || 15);
-                uses.push({ pageIndex, nthOnPage: nth, match: m[0], before: around.before, after: around.after });
+                uses.push({ pageIndex, match: m[0], before: around.before, after: around.after });
             }
-            nth++;
         }
     });
     return { total, uses };
@@ -1747,8 +1860,10 @@ var AbbreviationHelper = {
     rootURI: null,
     initialized: false,
     addedElementIDs: [],
-    // Detected pairs per attachment item id. Bounded so a long session with
-    // many PDFs cannot grow memory without limit; oldest entries are evicted.
+    // What was found in each attachment, by item id: { pairs, learned }, where
+    // `learned` tells which state of the learned definitions was used. Bounded
+    // so a long session with many PDFs cannot grow memory without limit;
+    // oldest entries are evicted.
     cache: new Map(),
     CACHE_LIMIT: 50,
     // Abbreviation dictionaries, loaded from the bundled data/abbreviations.json
@@ -1788,6 +1903,8 @@ var AbbreviationHelper = {
     useLibraryDefinitions: true,
     lastHoverState: null,
     hoverDocs: [],
+    // The reader each page with listeners belongs to (see _useMeaningsOf).
+    _docReader: new WeakMap(),
     // Main windows that follow the modifier keys too (see _followKeysIn).
     keyWindows: [],
     autoScanTimer: null,
@@ -1818,6 +1935,15 @@ var AbbreviationHelper = {
     // large, so only a few are kept.
     textCache: new Map(),
     TEXT_CACHE_LIMIT: 5,
+    // When each attachment's file was last changed, to notice a new one.
+    _fileTimes: new Map(),
+    // Readings under way, by item id: a second request waits for the first.
+    _textReads: new Map(),
+    // Grows with every change to the learned definitions.
+    _learnedState: 0,
+    // Papers open while their definitions were forgotten; they are learned
+    // from again once they have been closed.
+    _notLearnedFrom: new Set(),
     // Per attachment, the ordinary words of its text that are written like a
     // symbol (see ordinaryWords). Few and small, so they outlive the text.
     ordinaryCache: new Map(),
@@ -1927,7 +2053,7 @@ var AbbreviationHelper = {
     /** A right-click on the page: remember the abbreviation under it, if any. */
     _onReaderContextMenu(doc, event) {
         this._clearContextAbbr();
-        if (this._stopped || !event) return;
+        if (this._stopped || !event || !this._useMeaningsOf(doc)) return;
         let entry = null;
         try {
             const token = this._wordAtPoint(doc, event.clientX, event.clientY);
@@ -1938,7 +2064,7 @@ var AbbreviationHelper = {
             // says "anti–extracellular vesicle", which is not what EV means.
             const own = this.activeHoverMap.get(entry.abbr) || entry;
             const { meaning } = this._meaningAndOrigin(own.term, own.certainty);
-            this._contextAbbr = { abbr: entry.abbr, meaning, at: Date.now() };
+            this._contextAbbr = { abbr: entry.abbr, meaning, at: Date.now(), reader: this._docReader.get(doc) };
         }
         // The menu covers the tooltip; it would otherwise linger under it.
         this._forgetHover(doc);
@@ -1954,6 +2080,7 @@ var AbbreviationHelper = {
         this._clearContextAbbr();
         if (!c || this._stopped || !event || typeof event.append !== 'function') return;
         if (Date.now() - c.at > this.CONTEXT_MS) return;
+        if (c.reader && event.reader && c.reader.itemID !== event.reader.itemID) return;
         const { abbr, meaning } = c;
         const window = this._windowOfReader(event.reader);
         // Given together, the two sit together, in one group of the menu.
@@ -2011,7 +2138,7 @@ var AbbreviationHelper = {
 
     _alertNotSaved(window, error) {
         this.log('Could not save the change: ' + error);
-        try { Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage()); } catch (e) {}
+        try { Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage(error)); } catch (e) {}
     },
 
     /* ---- Preference pane (Zotero 7+) ------------------------------------ */
@@ -2020,7 +2147,7 @@ var AbbreviationHelper = {
      * missing or registration fails, the plugin carries on and the Tools menu
      * remains the way to change settings.
      */
-    registerPreferencePane() {
+    async registerPreferencePane() {
         try {
             if (!Zotero.PreferencePanes || !Zotero.PreferencePanes.register) {
                 this.log('PreferencePanes API unavailable; using the Tools menu only');
@@ -2029,13 +2156,16 @@ var AbbreviationHelper = {
             // Note the filenames: `prefs.js` in the plugin root is reserved by
             // Zotero for default preferences and is parsed as pref() calls, so
             // the pane's own script must not be called that.
-            this._prefPaneID = Zotero.PreferencePanes.register({
+            const id = await Zotero.PreferencePanes.register({
                 pluginID: this.id,
                 src: 'settings.xhtml',
                 scripts: ['settings.js'],
                 stylesheets: ['settings.css'],
                 label: 'Abbreviation Helper'
             });
+            this._prefPaneID = id;
+            // Switched off again before Zotero had finished.
+            if (this._stopped) this.unregisterPreferencePane();
             return this._prefPaneID;
         } catch (e) {
             this.log('Could not register the preference pane: ' + e);
@@ -2052,6 +2182,17 @@ var AbbreviationHelper = {
             this.log('Could not unregister the preference pane: ' + e);
         }
         this._prefPaneID = null;
+    },
+
+    // Called whenever something the Settings window lists has changed: each
+    // open pane adds itself (see settings.js).
+    settingsPanes: new Set(),
+
+    _tellSettings() {
+        for (const refresh of this.settingsPanes) {
+            // The window it belonged to is gone.
+            try { refresh(); } catch (e) { this.settingsPanes.delete(refresh); }
+        }
     },
 
     /**
@@ -2142,19 +2283,27 @@ var AbbreviationHelper = {
         this.showMeaningSource = this._getPref('showMeaningSource', this.showMeaningSource);
         this.usesEnabled = this._getPref('usesEnabled', this.usesEnabled);
         this.usesModifier = oneOf('usesModifier', this.MODIFIERS.filter(m => m !== 'none'), 'ctrl');
-        this.usesCount = Number(this._getPref('usesCount', this.usesCount)) || 3;
-        // A menulist in the preference pane stores its value as a string,
-        // while the menu's radio items store a number. Coerce so both routes
-        // to the same setting produce the same type.
-        this.tooltipFontSize = Number(this._getPref('tooltipFontSize', this.tooltipFontSize)) || 12;
         this.tooltipTheme = oneOf('tooltipTheme', ['dark', 'light'], 'dark');
-        // Stored as a string by the pane's menulist, a number by the menu.
-        const delay = Number(this._getPref('hoverDelay', this.hoverDelay));
-        this.hoverDelay = this.HOVER_DELAYS.includes(delay) ? delay : 0;
+        // A menulist in the preference pane stores a number as a string, the
+        // Tools menu as a number.
+        const oneOfNumbers = (name, allowed, fallback) => {
+            const value = Number(this._getPref(name, fallback));
+            return allowed.includes(value) ? value : fallback;
+        };
+        this.usesCount = oneOfNumbers('usesCount', this.USES_COUNTS, 3);
+        this.tooltipFontSize = oneOfNumbers('tooltipFontSize', this.FONT_SIZES.map(size => size.id), 12);
+        this.hoverDelay = oneOfNumbers('hoverDelay', this.HOVER_DELAYS, 0);
     },
 
     // What can show a tooltip, as the settings store it: no key, or a key held.
     MODIFIERS: ['none', 'shift', 'ctrl', 'alt'],
+
+    // Kept in step with the same lists in settings.xhtml.
+    USES_COUNTS: [1, 3, 5, 10],
+    FONT_SIZES: [
+        { id: 10, label: 'Very small' }, { id: 12, label: 'Small' }, { id: 14, label: 'Medium' },
+        { id: 16, label: 'Large' }, { id: 20, label: 'Very large' }
+    ],
 
     /**
      * Keep "where a word is used" off a key another tooltip already uses.
@@ -2232,20 +2381,51 @@ var AbbreviationHelper = {
         };
     },
 
-    /** Coerce arbitrary parsed JSON into the { staticDefs, commonKnownDefs } shape. */
+    /**
+     * The sections of an abbreviations file in the shape the plugin works
+     * with, or null for no file. What cannot be understood (a section or an
+     * entry typed by hand in another shape) is left out and named in
+     * `leftOut`; the rest is used.
+     */
     _normaliseDictionaries(raw) {
         if (!raw || typeof raw !== 'object') return null;
-        const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+        const leftOut = [];
+        const section = name => {
+            const problem = sectionProblem(name, raw[name]);
+            if (problem) leftOut.push(problem);
+            return problem || raw[name] == null ? (SECTIONS[name] === 'list' ? [] : {}) : raw[name];
+        };
+        const filled = v => typeof v === 'string' && !!v.trim();
+        // A named section's usable entries, each as `read` returns it (null: not usable).
+        const entries = (name, read) => Object.fromEntries(Object.entries(section(name)).map(([sf, value]) => {
+            const entry = sf.trim() ? read(value) : null;
+            if (entry === null) leftOut.push('"' + sf + '" in "' + name + '" has no meaning in quotes.');
+            return entry === null ? null : [sf, entry];
+        }).filter(Boolean));
+        const meaning = v => (filled(v) ? v : null);
+        // A glossary meaning is { term, ambiguity, context }; a plain text counts too.
+        const option = v => filled(v) ? { term: v, ambiguity: 'low' }
+            : v && filled(v.term) ? Object.assign({}, v, { context: [].concat(v.context || []) }) : null;
+        const options = v => {
+            const all = [].concat(v).map(option);
+            return all.includes(null) ? null : all;
+        };
         return {
-            staticDefs: obj(raw.staticDefs),
-            commonKnownDefs: obj(raw.commonKnownDefs),
+            staticDefs: entries('staticDefs', meaning),
+            commonKnownDefs: entries('commonKnownDefs', options),
             // Your own definitions. Unlike staticDefs these are authoritative:
             // they are shown even when the paper defines the term differently.
-            userDefs: obj(raw.userDefs),
+            userDefs: entries('userDefs', meaning),
             // Abbreviations to never display, for suppressing false positives.
-            ignore: Array.isArray(raw.ignore) ? raw.ignore.filter(Boolean).map(String) : [],
+            ignore: section('ignore').filter(Boolean).map(String),
             // Database lookup links.
-            databases: Array.isArray(raw.databases) ? raw.databases.filter(d => d && d.label && d.url) : []
+            databases: section('databases').filter(d => {
+                if (!d || !filled(d.label)) return false;
+                const ok = /^https?:\/\/[^\s/]/i.test(d.url);
+                if (!ok) leftOut.push('The address of the database "' + d.label + '" has to start with https:// or http://.');
+                return ok;
+            }),
+            leftOut
         };
     },
 
@@ -2262,54 +2442,67 @@ var AbbreviationHelper = {
             userDefs: Object.assign({}, base.userDefs, extra.userDefs),
             ignore: [].concat(base.ignore || [], extra.ignore || []),
             databases,
-            pubmed: base.pubmed
+            pubmed: base.pubmed,
+            leftOut: extra.leftOut || []
         };
     },
 
     /**
      * Load the bundled dictionary, then merge an optional user-editable copy
      * from the Zotero data directory over it. Never throws: any failure falls
-     * back to whatever has loaded so far.
+     * back to whatever has loaded so far, and one in the user's file is kept
+     * in userFileError, for Settings. When a second load starts before the
+     * first is done, the second counts: it read the file later.
      */
     async _loadDictionaries() {
-        let dicts = this._embeddedFallbackDictionaries();
+        const load = this._latestLoad = (this._latestLoad || 0) + 1;
+        let dicts = await this._bundledDictionaries(), problem = null;
 
-        // 1) Bundled defaults shipped inside the plugin.
-        try {
-            const resp = await fetch(this.rootURI + 'data/abbreviations.json');
-            if (resp && resp.ok) {
-                const bundled = this._normaliseDictionaries(await resp.json());
-                if (bundled) dicts = bundled;
-            }
-        } catch (e) {
-            this.log('Could not read bundled dictionary: ' + e);
-        }
-
-        // ... and the large glossary drawn from PubMed (see eval/glossary).
-        try {
-            const resp = await fetch(this.rootURI + 'data/glossary.json');
-            const { terms, fields } = (resp && resp.ok && await resp.json()) || {};
-            if (terms && fields) dicts.pubmed = { terms, fields };
-        } catch (e) {
-            this.log('Could not read the PubMed glossary: ' + e);
-        }
-
-        // 2) Optional user-editable override in the Zotero data directory. It is
-        //    created on first run; its entries extend/override the defaults.
+        // The user-editable file in the Zotero data directory. It is created
+        // on first run; its entries extend/override the defaults.
         try {
             const userDicts = await this._loadOrCreateUserDictionary();
             if (userDicts) dicts = this._mergeDictionaries(dicts, userDicts);
         } catch (e) {
+            problem = e.why || String(e);
             this.log('Could not read user dictionary: ' + e);
         }
+        if (load !== this._latestLoad) return this.dictionaries;
 
+        this.userFileError = problem;
         this.dictionaries = dicts;
         // Drop any results cached before the full dictionary was ready.
-        try { this.cache.clear(); } catch (e) {}
+        this.cache.clear();
+        this._tellSettings();
         this.log('Dictionaries ready: ' + Object.keys(dicts.staticDefs).length +
             ' static, ' + Object.keys(dicts.commonKnownDefs).length + ' curated and ' +
             Object.keys((dicts.pubmed || {}).terms || {}).length + ' PubMed glossary entries.');
         return dicts;
+    },
+
+    /** What ships inside the plugin, read once: the defaults and the PubMed glossary. */
+    async _bundledDictionaries() {
+        if (this._bundled) return this._bundled;
+        const read = async name => {
+            const resp = await fetch(this.rootURI + 'data/' + name);
+            return resp && resp.ok ? resp.json() : null;
+        };
+        let dicts = null, pubmed = null;
+        try {
+            dicts = this._normaliseDictionaries(await read('abbreviations.json'));
+        } catch (e) {
+            this.log('Could not read bundled dictionary: ' + e);
+        }
+        try {
+            // Drawn from PubMed (see eval/glossary).
+            const { terms, fields } = await read('glossary.json') || {};
+            if (terms && fields) pubmed = { terms, fields };
+        } catch (e) {
+            this.log('Could not read the PubMed glossary: ' + e);
+        }
+        const all = Object.assign(dicts || this._embeddedFallbackDictionaries(), { pubmed });
+        if (dicts && pubmed) this._bundled = all;
+        return all;
     },
 
     /** IOUtils, preferring the runtime global and falling back to the module. */
@@ -2330,58 +2523,61 @@ var AbbreviationHelper = {
     /**
      * Read the user dictionary at <dataDir>/abbreviation-helper/abbreviations.json,
      * creating an empty starter file on first run. Returns parsed dictionaries
-     * or null. Throws (after recording userFileError) if the file exists but
-     * cannot be read, so the caller falls back to the bundled defaults.
+     * or null. Throws if the file exists but cannot be read, so the caller
+     * falls back to the bundled defaults.
      */
     async _loadOrCreateUserDictionary() {
         const file = this._userDictionaryPath();
         if (!file) return null;
         const io = await this._getIOUtils();
-
-        if (await io.exists(file)) {
-            return this._normaliseDictionaries(this._parseUserConfig(await io.readUTF8(file)));
-        }
-
-        // First run: create the empty, editable starter file.
-        this.userFileError = null;
+        if (await io.exists(file)) return this._normaliseDictionaries(await this._readUserConfig(io, file));
         await this._ensureUserDictionaryFile();
         return null;
     },
 
     /**
-     * Parse the text of the abbreviations file. If it is not a JSON object,
-     * the reason is kept in userFileError (shown in Settings) and this throws,
-     * so nothing ever writes over a file it could not read. An empty file
-     * holds nothing to lose and counts as an empty object.
+     * The abbreviations file as an object. If it cannot be read or is not a
+     * JSON object, this throws with the reason in words for the user (`why`),
+     * so nothing ever writes over a file it could not read. A file that is
+     * empty although the last version kept beside it was not (a disk that was
+     * full, a crash of the computer) is read from that version.
      */
-    _parseUserConfig(text) {
-        if (!String(text || '').trim()) {
-            this.userFileError = null;
-            return {};
+    async _readUserConfig(io, file) {
+        const unreadable = why => Object.assign(new Error('Abbreviations file: ' + why), { why });
+        let text;
+        try {
+            text = await io.readUTF8(file);
+            const backup = file + this.BACKUP;
+            if (!text.trim() && await io.exists(backup)) {
+                text = await io.readUTF8(backup);
+                this.log('The abbreviations file is empty; using the version before the last change');
+            }
+        } catch (e) {
+            throw unreadable('It could not be opened (' + String((e && e.message) || e) + ').');
         }
+        if (!text.trim()) return {};
         let raw;
         try {
             raw = JSON.parse(text);
         } catch (e) {
-            const why = String((e && e.message) || e);
-            this.userFileError = 'It is not valid JSON (' + why + '). Comments are not allowed in JSON.';
-            throw new Error('Abbreviations file is not valid JSON: ' + why);
+            throw unreadable('It is not valid JSON (' + String((e && e.message) || e) + '). Comments are not allowed in JSON.');
         }
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-            this.userFileError = 'It must contain a JSON object, starting with { and ending with }.';
-            throw new Error('Abbreviations file does not contain a JSON object');
+            throw unreadable('It must contain a JSON object, starting with { and ending with }.');
         }
-        this.userFileError = null;
         return raw;
     },
 
+    // The abbreviations file as it was before the plugin last changed it is
+    // kept beside it, under its name and this ending.
+    BACKUP: '.bak',
+
     /** One sentence saying why a change was not saved, for alerts and the Settings pane. */
-    _saveFailedMessage() {
-        if (this.userFileError) {
-            return 'Nothing was saved, because your abbreviations file could not be read. '
-                + this.userFileError + ' Open the file, correct it, then reload it.';
-        }
-        return 'Could not save the change. See the Zotero log for details.';
+    _saveFailedMessage(error) {
+        const why = (error && error.why) || this.userFileError;
+        return why ? 'Nothing was saved, because of a problem with your abbreviations file. ' + why
+            + ' Open the file, correct it, then reload it.'
+            : 'Could not save the change; your abbreviations file is as it was. See the Zotero log for details.';
     },
 
     /**
@@ -2409,25 +2605,30 @@ var AbbreviationHelper = {
     },
 
     /**
-     * Change the abbreviations file. `mutate` receives what is on disk now
-     * (with any missing section filled in) and edits it in place; returning
-     * false means there is nothing to change, and the file is not written.
+     * Change one section of the abbreviations file. `change` receives the
+     * section as it is on disk now (empty if it is missing) and returns the
+     * new one, or null when there is nothing to change; the file is then not
+     * written. Everything else in the file is kept as it is.
      *
      * Every edit starts from the file rather than from memory, and edits run
      * one at a time, so two changes made in quick succession both survive. A
-     * file that cannot be parsed is never written: the promise rejects and the
-     * file stays exactly as it was. Resolves false if there is no Zotero data
-     * directory, true once the change is saved.
+     * file or section that cannot be read is never written: the promise
+     * rejects, as it does when saving fails, and the file stays exactly as it
+     * was. Resolves true once the change is saved, false if there was none.
      */
-    _editUserConfig(mutate) {
+    _editUserConfig(section, change) {
         const run = async () => {
             const file = await this._ensureUserDictionaryFile();
-            if (!file) return false;
+            if (!file) throw new Error('No Zotero data directory');
             const io = await this._getIOUtils();
-            const current = Object.assign(this._starterUserConfig(),
-                this._parseUserConfig(await io.readUTF8(file)));
-            if (mutate(current) === false) return false;
-            await this._writeUserConfig(io, file, current);
+            const onDisk = await this._readUserConfig(io, file);
+            const why = sectionProblem(section, onDisk[section]);
+            if (why) throw Object.assign(new Error('Abbreviations file: ' + why), { why });
+            const config = Object.assign(this._starterUserConfig(), onDisk);
+            const changed = change(onDisk[section] == null ? this._starterUserConfig()[section] : onDisk[section]);
+            if (changed === null) return false;
+            config[section] = changed;
+            await this._writeUserConfig(io, file, config);
             return true;
         };
         const result = (this._configQueue || Promise.resolve()).then(run, run);
@@ -2438,15 +2639,17 @@ var AbbreviationHelper = {
     /**
      * Write the abbreviations file through a temporary file that is then moved
      * into place, so a crash part-way through cannot leave it half-written.
+     * There is no other way to write it: if this fails, the change is not
+     * saved and the old file is still there. The version before the change is
+     * kept as well.
      */
     async _writeUserConfig(io, file, config) {
-        const text = JSON.stringify(config, null, 2);
         try {
-            await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
+            if ((await io.readUTF8(file)).trim()) await io.copy(file, file + this.BACKUP);
         } catch (e) {
-            this.log('Safe write failed (' + e + '); writing the file directly');
-            await io.writeUTF8(file, text);
+            this.log('Could not keep the version before this change: ' + e);
         }
+        await io.writeUTF8(file, JSON.stringify(config, null, 2), { tmpPath: file + '.tmp', flush: true });
     },
 
     /** Absolute path to the user-editable dictionary, or null if unavailable. */
@@ -2466,7 +2669,8 @@ var AbbreviationHelper = {
             if (!(await io.exists(file))) {
                 const dir = this._joinPath(Zotero.DataDirectory.dir, 'abbreviation-helper');
                 await io.makeDirectory(dir, { ignoreExisting: true });
-                await io.writeUTF8(file, JSON.stringify(this._starterUserConfig(), null, 2));
+                // Never over a file that has appeared since.
+                await io.writeUTF8(file, JSON.stringify(this._starterUserConfig(), null, 2), { mode: 'create' });
                 this.log('Created editable user dictionary at ' + file);
             }
         } catch (e) {
@@ -2523,10 +2727,11 @@ var AbbreviationHelper = {
                     + this.userFileError + '\n\nOpen the file, correct it, then reload it. '
                     + 'The plugin will not change the file until then.');
             } else if (window) {
+                const leftOut = this.dictionaries.leftOut || [], mine = Object.keys(this._userDefinitions()).length;
                 Zotero.alert(window, 'Abbreviation Helper',
-                    'Abbreviations file reloaded: ' +
-                    Object.keys(this.dictionaries.staticDefs).length + ' static and ' +
-                    Object.keys(this.dictionaries.commonKnownDefs).length + ' glossary entries.');
+                    'Abbreviations file reloaded: ' + mine + (mine === 1 ? ' abbreviation' : ' abbreviations') + ' of your own, '
+                    + this._ignoreList().length + ' ignored.'
+                    + (leftOut.length ? '\n\nPart of it is not in use:\n' + leftOut.slice(0, 10).join('\n') : ''));
             }
         } catch (e) {
             this.log('Reload failed: ' + e);
@@ -2547,7 +2752,7 @@ var AbbreviationHelper = {
 
     /** Store a scan result. */
     _cacheResult(itemID, pairs) {
-        keepRecent(this.cache, itemID, pairs, this.CACHE_LIMIT);
+        keepRecent(this.cache, itemID, { pairs, learned: this._learnedState }, this.CACHE_LIMIT);
     },
 
     /**
@@ -2782,9 +2987,8 @@ var AbbreviationHelper = {
             tooltipMenu('abbreviation-helper-uses', '3 · Where a Word Is Used', 'usesEnabled', 'usesModifier',
                 'abbrev-uses-mod', this._usesModifierChoices(), (popup, options) => {
                     header(popup, 'Uses listed');
-                    // Kept in step with the same list in settings.xhtml.
                     options.push(...radioGroup(popup, 'abbrev-uses-count',
-                        [1, 3, 5, 10].map(n => ({ id: n, label: String(n) })), Number(this.usesCount), (n) => {
+                        this.USES_COUNTS.map(n => ({ id: n, label: String(n) })), this.usesCount, (n) => {
                             this.usesCount = n;
                             this._setPref('usesCount', n);
                             this._refreshHoverFromLastState(doc);
@@ -2793,16 +2997,11 @@ var AbbreviationHelper = {
 
             const lookPopup = submenu(rootPopup, 'Tooltip Appearance');
             header(lookPopup, 'Text size');
-            radioGroup(lookPopup, 'abbrev-font',
-                // Kept in step with the same list in settings.xhtml.
-                [{ id: 10, label: 'Very small' }, { id: 12, label: 'Small' },
-                 { id: 14, label: 'Medium' }, { id: 16, label: 'Large' },
-                 { id: 20, label: 'Very large' }],
-                Number(this.tooltipFontSize), (id) => {
-                    this.tooltipFontSize = id;
-                    this._setPref('tooltipFontSize', id);
-                    this._resetHoverTooltips();
-                });
+            radioGroup(lookPopup, 'abbrev-font', this.FONT_SIZES, this.tooltipFontSize, (id) => {
+                this.tooltipFontSize = id;
+                this._setPref('tooltipFontSize', id);
+                this._resetHoverTooltips();
+            });
             sep(lookPopup);
             header(lookPopup, 'Theme');
             radioGroup(lookPopup, 'abbrev-theme',
@@ -2909,13 +3108,14 @@ var AbbreviationHelper = {
      */
     _openSettings(window) {
         try {
+            const pane = this._prefPaneID || undefined;
             if (window && typeof window.openPreferences === 'function') {
-                window.openPreferences(this._prefPaneID || undefined);
+                window.openPreferences(pane);
                 return;
             }
             if (Zotero.Utilities && Zotero.Utilities.Internal
                 && Zotero.Utilities.Internal.openPreferences) {
-                Zotero.Utilities.Internal.openPreferences(this._prefPaneID || undefined);
+                Zotero.Utilities.Internal.openPreferences(pane);
                 return;
             }
             this.log('No way to open Settings on this Zotero version');
@@ -2931,8 +3131,7 @@ var AbbreviationHelper = {
 
     /** Replace the ignore list in your file and apply it immediately. */
     async _setIgnoreList(list) {
-        const unique = (list || []).filter((x, i, a) => x && a.indexOf(x) === i);
-        await this._editUserConfig((c) => { c.ignore = unique; });
+        await this._editUserConfig('ignore', () => [...new Set((list || []).filter(Boolean))]);
         await this._reloadDictionaries(null);
     },
 
@@ -2941,12 +3140,7 @@ var AbbreviationHelper = {
      * own list, so entries shipped with the plugin are never copied into it.
      */
     async _stopIgnoring(abbr) {
-        await this._editUserConfig((c) => {
-            const before = Array.isArray(c.ignore) ? c.ignore : [];
-            const after = before.filter(x => x !== abbr);
-            if (after.length === before.length) return false;
-            c.ignore = after;
-        });
+        await this._editUserConfig('ignore', list => (list.includes(abbr) ? list.filter(x => x !== abbr) : null));
         await this._reloadDictionaries(null);
     },
 
@@ -2960,11 +3154,7 @@ var AbbreviationHelper = {
         const name = String(abbr || '').trim();
         if (!name) return false;
         if (this._ignoreList().indexOf(name) !== -1) return true;
-        await this._editUserConfig((c) => {
-            const list = Array.isArray(c.ignore) ? c.ignore : [];
-            if (list.indexOf(name) !== -1) return false;
-            c.ignore = list.concat([name]);
-        });
+        await this._editUserConfig('ignore', list => (list.includes(name) ? null : list.concat([name])));
         await this._reloadDictionaries(null);
         return true;
     },
@@ -2982,22 +3172,17 @@ var AbbreviationHelper = {
         const name = String(abbr || '').trim();
         const meaning = String(term || '').trim();
         if (!name || !meaning) return false;
-        await this._editUserConfig((c) => {
-            c.userDefs = this._plainObject(c.userDefs);
-            c.userDefs[name] = meaning;
-        });
+        await this._editUserConfig('userDefs', defs => Object.assign({}, defs, { [name]: meaning }));
         await this._reloadDictionaries(null);
         return true;
     },
 
     async _removeUserDefinition(abbr) {
-        let removed = false;
-        await this._editUserConfig((c) => {
-            const defs = this._plainObject(c.userDefs);
-            if (!Object.prototype.hasOwnProperty.call(defs, abbr)) return false;
-            delete defs[abbr];
-            c.userDefs = defs;
-            removed = true;
+        const removed = await this._editUserConfig('userDefs', defs => {
+            if (!Object.hasOwn(defs, abbr)) return null;
+            const rest = Object.assign({}, defs);
+            delete rest[abbr];
+            return rest;
         });
         if (removed) await this._reloadDictionaries(null);
         return removed;
@@ -3033,7 +3218,7 @@ var AbbreviationHelper = {
             await this._ignoreAbbreviation(abbr);
         } catch (e) {
             this.log('Could not add to the ignore list: ' + e);
-            Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage());
+            Zotero.alert(window, 'Abbreviation Helper', this._saveFailedMessage(e));
             return;
         }
         Zotero.alert(window, 'Abbreviation Helper', '\u201c' + abbr + '\u201d will no longer be shown.');
@@ -3078,16 +3263,21 @@ var AbbreviationHelper = {
 
     /**
      * Called first when the plugin shuts down. Marks it stopped, so a scan
-     * still waiting on Zotero's PDF worker does nothing when it finishes, and
-     * stops the background scan and the tab watcher.
+     * still waiting on Zotero's PDF worker shows, learns and saves nothing
+     * when it finishes, and stops the background scan and the tab watcher.
+     * Resolves when what was already being saved is saved, or after 3 s;
+     * Zotero waits for it before it starts another version or quits.
      */
     stop() {
         this._stopped = true;
-        this._flushLibrary();
+        const saved = this._flushLibrary();
         this._stopAutoScanTimer();
-        this._clearCorridor();
-        this._clearHoverIntent();
-        this._cancelHoverHide();
+        this._letGo();
+        let timer = null;
+        return Promise.race([
+            Promise.allSettled([saved, this._configQueue, this._libraryWrites]),
+            new Promise(resolve => { timer = setTimeout(resolve, 3000); })
+        ]).finally(() => clearTimeout(timer));
     },
 
     /* ---- Scanning and PDF text extraction ------------------------------ */
@@ -3097,7 +3287,7 @@ var AbbreviationHelper = {
      * reader tab, or, when the library is showing, the first PDF of the
      * selected item (options.readerOnly skips the library). Unless
      * options.silent is set, the list is copied to the clipboard and a preview
-     * is shown. Results are cached per item.
+     * is shown. Asked for by hand, the PDF is read again.
      */
     async scanCurrent(options) {
         options = options || {};
@@ -3114,38 +3304,56 @@ var AbbreviationHelper = {
         if (this._stopped) return;
         let pairs;
         try {
-            pairs = await this._pairsForItem(info.item);
+            pairs = await this._pairsForItem(info.item, !options.silent);
         } catch (err) {
             this.log('Failed to extract text: ' + err);
             throw err;
         }
         if (this._stopped) return pairs;
-        this._setActiveHoverPairs(info.item.id, pairs);
-        if (this._anyTooltipOn()) this._installHoverForAllWindows();
+        // Another paper may be on screen by now, or the library.
+        if (this._activeReaderItemID() === info.item.id) this._setActiveHoverPairs(info.item.id, pairs);
+        this._installHoverForAllWindows();
         if (!options.silent) this._showDialog(pairs);
         return pairs;
     },
 
     /**
-     * Detected pairs for an attachment, from the cache when possible. The
-     * extracted text is cached separately (see textCache), so after a change
-     * to the dictionaries only detection runs again, not extraction.
+     * Detected pairs for an attachment, from the cache when possible. They are
+     * found again when the file has changed (or `fresh` is set), and when more
+     * has been learned from other papers since, as long as the text is still
+     * at hand: detecting takes a moment, reading a PDF can take seconds.
      */
-    async _pairsForItem(item) {
-        if (this.cache.has(item.id)) return this.cache.get(item.id);
+    async _pairsForItem(item, fresh) {
+        const time = await this._fileTime(item);
+        const known = this.cache.get(item.id), sameFile = !fresh && this._fileTimes.get(item.id) === time;
+        if (known && sameFile && (known.learned === this._learnedState || !this.textCache.has(item.id))) return known.pairs;
+        if (!sameFile) this.textCache.delete(item.id);
         const text = await this._textForItem(item);
         try { await this._libraryReady; } catch (e) {}
+        if (this._stopped) return [];
+        keepRecent(this._fileTimes, item.id, time, this.CACHE_LIMIT);
         const pairs = this._detectAbbreviations(text, item);
+        this._learnFrom(item, pairs);
         this._cacheResult(item.id, pairs);
         this.log(`Scanned item ${item.id}: ${pairs.length} abbreviation definitions found.`);
         return pairs;
+    },
+
+    /** When an attachment's file was last changed, as text ('' when unknown). */
+    async _fileTime(item) {
+        try { return String(Number(await item.attachmentModificationTime) || ''); } catch (e) { return ''; }
     },
 
     /** Full text of an attachment, kept for the few most recently used items. */
     async _textForItem(item) {
         let text = this.textCache.get(item.id);
         if (typeof text !== 'string') {
-            text = await this._extractTextForItem(item);
+            let reading = this._textReads.get(item.id);
+            if (!reading) {
+                reading = this._extractTextForItem(item).finally(() => this._textReads.delete(item.id));
+                this._textReads.set(item.id, reading);
+            }
+            text = await reading;
             keepRecent(this.ordinaryCache, item.id, ordinaryWords(text), this.CACHE_LIMIT);
         }
         keepRecent(this.textCache, item.id, text, this.TEXT_CACHE_LIMIT);
@@ -3239,7 +3447,8 @@ var AbbreviationHelper = {
     /** { item, path } for a PDF attachment whose file path is known, else null. */
     async _pdfAttachmentInfo(att) {
         if (!att || !att.isAttachment || !att.isAttachment()) return null;
-        if (!att.attachmentMIMEType || !att.attachmentMIMEType.includes('pdf')) return null;
+        if (typeof att.isPDFAttachment === 'function' ? !att.isPDFAttachment()
+            : !String(att.attachmentContentType || '').includes('pdf')) return null;
         let path;
         if (typeof att.getFilePath === 'function') path = att.getFilePath();
         if (!path && typeof att.getFilePathAsync === 'function') {
@@ -3254,8 +3463,9 @@ var AbbreviationHelper = {
      * Abbreviation/definition pairs for a paper's text. The detection itself
      * is the pure function detectAbbreviations() at the top of this file; this
      * adds the loaded dictionaries (bundled defaults merged with the user's)
-     * and, when the setting is on, the definitions of the user's other papers,
-     * then remembers the ones this paper gives.
+     * and, when the setting is on, the definitions of the user's other papers.
+     * It changes nothing; learning from the result is a step of its own (see
+     * _learnFrom).
      *
      * @param {string} text Text extracted from the PDF
      * @param {_ZoteroTypes.Item} [item] The PDF attachment, which identifies
@@ -3266,9 +3476,7 @@ var AbbreviationHelper = {
         const dicts = this.dictionaries || {};
         const key = item ? this._libraryKey(item) : null;
         if (!this.useLibraryDefinitions || !key) return detectAbbreviations(text, dicts);
-        const pairs = detectAbbreviations(text, Object.assign({}, dicts, { library: this._libraryDefinitions(key) }));
-        this._rememberDefinitions(key, pairs);
-        return pairs;
+        return detectAbbreviations(text, Object.assign({}, dicts, { library: this._libraryDefinitions(key) }));
     },
 
     /* ---- Definitions from the user's other papers -----------------------
@@ -3277,9 +3485,10 @@ var AbbreviationHelper = {
      * those the letters confirm) are kept, per PDF, in library-definitions.json
      * next to the abbreviations file, and offered for papers that use an
      * abbreviation without defining it, marked as coming from the library.
-     * Nothing is kept or used while the setting is off. Only papers that are
-     * opened (or scanned from the Tools menu) are read; the library is never
-     * scanned as a whole. */
+     * Nothing is kept or used while the setting is off, and nothing is kept
+     * while meanings are not shown at all. Only papers that are opened (or
+     * scanned from the Tools menu) are read; the library is never scanned as a
+     * whole. What a paper gave goes when the paper is deleted. */
 
     LIBRARY_SAVE_DELAY: 2000,
 
@@ -3307,19 +3516,20 @@ var AbbreviationHelper = {
     },
 
     async _loadLibrary() {
-        this.libraryStore = { items: {} };
-        this._libraryIndex = null;
+        // Filled in through this name: "Forget" may put a new store in place meanwhile.
+        const store = this.libraryStore = { items: {} };
         const file = this._libraryPath();
         if (!file) return;
         try {
             const io = await this._getIOUtils();
             if (!(await io.exists(file))) return;
             const raw = JSON.parse(await io.readUTF8(file));
-            if (raw && raw.items && typeof raw.items === 'object') this.libraryStore.items = raw.items;
+            if (raw) store.items = this._plainObject(raw.items);
         } catch (e) {
             // A damaged file only costs the meanings learned so far.
             this.log('Could not read the library definitions; starting afresh: ' + e);
         }
+        this._learnedChanged();
     },
 
     /**
@@ -3335,6 +3545,7 @@ var AbbreviationHelper = {
             for (const [key, defs] of Object.entries(this.libraryStore.items || {})) {
                 const paper = this._paperOfKey(key);
                 for (const [abbr, term] of Object.entries(defs || {})) {
+                    if (typeof term !== 'string') continue;
                     const sf = singularShortForm(abbr) || abbr;
                     const id = flatten(term).replace(/s$/, '');
                     if (!index.has(sf)) index.set(sf, new Map());
@@ -3345,12 +3556,12 @@ var AbbreviationHelper = {
             }
             this._libraryIndex = index;
         }
-        const own = this._paperOfKey(exceptKey);
+        const thisPaper = this._paperOfKey(exceptKey);
         const out = {};
         for (const [sf, byMeaning] of this._libraryIndex) {
             const options = [];
             for (const m of byMeaning.values()) {
-                const papers = m.papers.size - (m.papers.has(own) ? 1 : 0);
+                const papers = m.papers.size - (m.papers.has(thisPaper) ? 1 : 0);
                 if (papers > 0) options.push({ term: m.term, papers });
             }
             if (options.length) out[sf] = options;
@@ -3366,38 +3577,86 @@ var AbbreviationHelper = {
 
     /**
      * Forget every definition learned so far, in memory and on disk, then
-     * read the open paper again. Deleting the file by hand while Zotero runs
-     * would not be enough: the copy in memory would be saved again.
+     * detect again in the open paper. The papers open now are learned from
+     * again only once they have been closed and opened again: asking to
+     * forget and finding one paper learned at once looks like it failed.
+     * Deleting the file by hand while Zotero runs would not be enough: the
+     * copy in memory would be saved again. Rejects when the file stays.
      */
     async _forgetLibrary() {
         if (this._librarySaveTimer) clearTimeout(this._librarySaveTimer);
         this._librarySaveTimer = null;
         this.libraryStore = { items: {} };
-        this._libraryIndex = null;
-        await this._queueLibraryWrite(async () => {
-            const file = this._libraryPath();
-            if (!file) return;
-            const io = await this._getIOUtils();
-            if (await io.exists(file)) await io.remove(file);
-        });
-        await this._redetect();
+        this._learnedChanged();
+        this._notLearnedFrom = this._openItemIDs();
+        try {
+            await this._queueLibraryWrite(async () => {
+                const file = this._libraryPath();
+                if (!file) return;
+                const io = await this._getIOUtils();
+                if (await io.exists(file)) await io.remove(file);
+            });
+        } finally {
+            await this._redetect();
+        }
     },
 
-    /** Keep the definitions a paper gives (only those the letters confirm). */
+    /** Learn the definitions a paper gives, for the user's other papers. */
+    _learnFrom(item, pairs) {
+        if (this._stopped || !this.useLibraryDefinitions || !this.hoverEnabled || this._notLearnedFrom.has(item.id)) return;
+        const key = this._libraryKey(item);
+        if (key) this._rememberDefinitions(key, pairs);
+    },
+
+    /** The learned definitions changed: what was worked out from them is out of date. */
+    _learnedChanged() {
+        this._libraryIndex = null;
+        this._learnedState++;
+        this._tellSettings();
+    },
+
+    /**
+     * Keep the definitions a paper gives: only those the letters confirm, and
+     * no short form it uses for two things (EVs and EV, say).
+     */
     _rememberDefinitions(key, pairs) {
-        const defs = {};
-        for (const p of pairs || []) if (p.certainty === 'defined') defs[p.abbr] = p.term;
+        const defined = (pairs || []).filter(p => p.certainty === 'defined'), times = new Map(), defs = {};
+        for (const p of defined) times.set(shortFormKey(p.abbr), (times.get(shortFormKey(p.abbr)) || 0) + 1);
+        for (const p of defined) if (!p.several && times.get(shortFormKey(p.abbr)) === 1) defs[p.abbr] = p.term;
         this.libraryStore = this.libraryStore || { items: {} };
         const items = this.libraryStore.items;
         if (JSON.stringify(items[key] || {}) === JSON.stringify(defs)) return;
         if (Object.keys(defs).length) items[key] = defs;
         else delete items[key];
-        this._libraryIndex = null;
+        this._learnedChanged();
+        this._scheduleLibrarySave();
+    },
+
+    /**
+     * Items were deleted from Zotero for good: so is what they taught.
+     * `details` is what Zotero tells about them, by id: { libraryID, key }.
+     */
+    _forgetDeleted(ids, details) {
+        const items = (this.libraryStore && this.libraryStore.items) || {};
+        const gone = new Set();
+        for (const id of ids || []) {
+            const { libraryID, key } = (details && details[id]) || {};
+            if (key) gone.add((libraryID != null ? libraryID : '') + '/' + key);
+            for (const map of [this.cache, this.textCache, this.ordinaryCache, this._fileTimes]) map.delete(id);
+        }
+        const obsolete = Object.keys(items).filter(k => {
+            const [library, paper, attachment] = k.split('/');
+            return gone.has(library + '/' + paper) || gone.has(library + '/' + attachment);
+        });
+        if (!obsolete.length) return;
+        for (const k of obsolete) delete items[k];
+        this._learnedChanged();
         this._scheduleLibrarySave();
     },
 
     /** Save a moment after the last change, so opening papers in a row writes once. */
     _scheduleLibrarySave() {
+        if (this._stopped) return;
         if (this._librarySaveTimer) clearTimeout(this._librarySaveTimer);
         this._librarySaveTimer = setTimeout(() => {
             this._librarySaveTimer = null;
@@ -3405,12 +3664,12 @@ var AbbreviationHelper = {
         }, this.LIBRARY_SAVE_DELAY);
     },
 
-    /** Save now if a save is pending (at shutdown). */
+    /** Save now if a save is pending (at shutdown); resolves once it is saved. */
     _flushLibrary() {
-        if (!this._librarySaveTimer) return;
+        if (!this._librarySaveTimer) return Promise.resolve();
         clearTimeout(this._librarySaveTimer);
         this._librarySaveTimer = null;
-        this._saveLibrary().catch(e => this.log('Could not save the library definitions: ' + e));
+        return this._saveLibrary().catch(e => this.log('Could not save the library definitions: ' + e));
     },
 
     /**
@@ -3436,11 +3695,7 @@ var AbbreviationHelper = {
                 version: 1,
                 items: this.libraryStore.items
             });
-            try {
-                await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
-            } catch (e) {
-                await io.writeUTF8(file, text);
-            }
+            await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
         });
     },
 
@@ -3546,25 +3801,28 @@ var AbbreviationHelper = {
     },
 
     /**
-     * Rescan as soon as the user switches to (or loads) a reader tab, so the
-     * meanings shown always belong to the paper on screen. Zotero announces
-     * tab changes through its notifier in every supported version; if this
-     * cannot be set up, the 2.5 s timer still catches up.
+     * Rescan as soon as the user switches to (or loads) a reader tab, and let
+     * go of whatever the last one was showing. Zotero announces tab changes
+     * through its notifier in every supported version; if this cannot be set
+     * up, the 2.5 s timer still catches up. It announces deleted items too
+     * (see _forgetDeleted).
      */
     _watchTabs() {
         if (this._tabObserverID) return;
         try {
             if (!Zotero.Notifier || typeof Zotero.Notifier.registerObserver !== 'function') return;
             this._tabObserverID = Zotero.Notifier.registerObserver({
-                notify: (event, type) => {
-                    if (this._stopped || type !== 'tab') return;
-                    if (event !== 'select' && event !== 'load') return;
+                notify: (event, type, ids, details) => {
+                    if (this._stopped) return;
+                    if (type === 'item' && event === 'delete') this._forgetDeleted(ids, details);
+                    if (type !== 'tab' || (event !== 'select' && event !== 'load')) return;
+                    if (event === 'select') this._letGo();
                     // Read the new tab once Zotero has finished switching to it.
                     setTimeout(() => {
                         this._autoScanActiveReader().catch(e => this.log('Auto-scan after a tab change failed: ' + e));
                     }, 100);
                 }
-            }, ['tab'], 'abbreviationHelper');
+            }, ['tab', 'item'], 'abbreviationHelper');
         } catch (e) {
             this._tabObserverID = null;
             this.log('Could not watch tab changes; relying on the timer: ' + e);
@@ -3581,9 +3839,10 @@ var AbbreviationHelper = {
     },
 
     /**
-     * Make sure the meanings in use belong to the PDF open in the active
-     * reader tab. Only the reader counts: browsing the library never starts a
-     * scan. Called by the timer, on tab changes and after settings change.
+     * Read the PDF in the selected reader tab ahead of time, and put its
+     * meanings in use. Only the reader counts: browsing the library never
+     * starts a scan. Called by the timer, on tab changes and after settings
+     * change.
      */
     async _autoScanActiveReader() {
         if (this._stopped || !this._anyTooltipOn()) return;
@@ -3598,6 +3857,9 @@ var AbbreviationHelper = {
         try {
             try { await this._dictionariesReady; } catch (e) {}
             if (this._stopped) return;
+            this._learnAgainOnceClosed();
+            // Pages of the reader may have been drawn since the last time.
+            this._installHoverForAllWindows();
             let info = null;
             try {
                 info = await this._getCurrentAttachment({ readerOnly: true });
@@ -3605,27 +3867,30 @@ var AbbreviationHelper = {
                 this.log('Could not inspect active reader for auto-scan: ' + e);
                 return;
             }
-            if (this._stopped || !info || !info.item) return;
-
-            itemID = info.item.id;
-            if (itemID === this.activeHoverItemID) {
-                // Already showing this paper (even if it defines nothing).
-                // Only attach listeners to reader pages rendered since.
-                this._installHoverForAllWindows();
+            if (this._stopped) return;
+            if (!info || !info.item) {
+                // An EPUB or a web page: no PDF's meanings belong there.
+                if (this._activeReaderItemID() != null && !this._pointerInAnotherReader()) this._setActiveHoverPairs(null, []);
                 return;
             }
-            // A PDF that just failed (no file yet, password, …) is retried
-            // after 30 s rather than on every tick.
-            const failed = this._lastAutoScanFailure;
-            if (failed && failed.itemID === itemID && Date.now() - failed.time < 30000) return;
+
+            itemID = info.item.id;
+            // Already showing this paper (even if it defines nothing), or the
+            // pointer is in one open in a window of its own.
+            if (itemID === this.activeHoverItemID || this._pointerInAnotherReader()) return;
+            // Until this paper is read, no meanings are in use rather than
+            // those of the last one, and they stay so if it cannot be read.
+            this._setActiveHoverPairs(null, []);
+            if (this._failedLately(itemID)) return;
 
             const pairs = await this._pairsForItem(info.item);
             if (this._stopped) return;
-            this._lastAutoScanFailure = null;
-            this._setActiveHoverPairs(itemID, pairs);
+            this._scanFailures.delete(itemID);
+            // The tab may have changed meanwhile.
+            if (this._activeReaderItemID() === itemID && !this._pointerInAnotherReader()) this._setActiveHoverPairs(itemID, pairs);
             this._installHoverForAllWindows();
         } catch (e) {
-            if (itemID != null) this._lastAutoScanFailure = { itemID, time: Date.now() };
+            if (itemID != null) this._scanFailures.set(itemID, Date.now());
             this.log('Auto-scan extraction/detection failed: ' + e);
         } finally {
             this.autoScanInProgress = false;
@@ -3636,12 +3901,99 @@ var AbbreviationHelper = {
         }
     },
 
+    // PDFs that could not be read (no file yet, a password, ...), and when.
+    _scanFailures: new Map(),
+
+    /** Such a PDF is tried again after 30 s rather than all the time. */
+    _failedLately(itemID) {
+        return Date.now() - (this._scanFailures.get(itemID) || 0) < 30000;
+    },
+
+    /* ---- Which paper a page belongs to ----------------------------------
+     * Several papers can be open: in tabs, and in windows of their own. One
+     * set of meanings is in use at a time, and it has to be that of the paper
+     * under the pointer. So every page knows its reader, and before anything
+     * is looked up for a page, the meanings of its paper are put in use, or
+     * nothing is shown (_useMeaningsOf). */
+
+    /**
+     * Every open reader, in a tab or in a window. Zotero keeps them in a list
+     * without a public name, the same in every version from 7 to 10; null
+     * should it ever be missing.
+     */
+    _openReaders() {
+        try {
+            const readers = Zotero.Reader && Zotero.Reader._readers;
+            return readers ? Array.from(readers).filter(r => r && r.itemID != null) : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    /** The items open in a reader now. */
+    _openItemIDs() {
+        const ids = new Set((this._openReaders() || []).map(r => r.itemID));
+        const active = this._activeReaderItemID();
+        return active == null ? ids : ids.add(active);
+    },
+
+    /** Papers that were open when everything was forgotten count again once closed. */
+    _learnAgainOnceClosed() {
+        if (!this._notLearnedFrom.size) return;
+        const open = this._openItemIDs();
+        for (const id of [...this._notLearnedFrom]) if (!open.has(id)) this._notLearnedFrom.delete(id);
+    },
+
+    /**
+     * Put the meanings of the paper a page shows in use. False while that
+     * paper has not been read: it is then read, and nothing is shown until it
+     * is, rather than what the abbreviation means in another paper.
+     */
+    _useMeaningsOf(doc) {
+        const reader = this._docReader.get(doc);
+        const itemID = reader ? reader.itemID : null;
+        if (itemID == null || itemID === this.activeHoverItemID) return true;
+        const known = this.cache.get(itemID);
+        if (known) this._setActiveHoverPairs(itemID, known.pairs);
+        else this._readPaper(itemID).catch(e => this.log('Could not read the paper under the pointer: ' + e));
+        return !!known;
+    },
+
+    /** Read a paper that is not the selected tab's (see _useMeaningsOf). */
+    async _readPaper(itemID) {
+        if (this._textReads.has(itemID) || this._failedLately(itemID)) return;
+        try {
+            await this._dictionariesReady;
+            const info = await this._pdfAttachmentInfo(await Zotero.Items.getAsync(itemID));
+            if (info && !this._stopped) await this._pairsForItem(info.item);
+        } catch (e) {
+            this._scanFailures.set(itemID, Date.now());
+            throw e;
+        }
+    },
+
+    /** Is the pointer on the paper in use, in a reader other than the selected tab? */
+    _pointerInAnotherReader() {
+        const reader = this.lastHoverState && this._docReader.get(this.lastHoverState.doc);
+        if (!reader || reader.itemID !== this.activeHoverItemID || reader.itemID === this._activeReaderItemID()) return false;
+        // Not where the pointer was before another tab was selected.
+        const tabs = reader.tabID && reader._window && reader._window.Zotero_Tabs;
+        return !tabs || tabs.selectedID === reader.tabID;
+    },
+
+    /** Drop whatever a tooltip, a waiting hover or a right-click was about. */
+    _letGo() {
+        this._clearContextAbbr();
+        this._forgetHover(this.hoverPinnedDoc || (this.lastHoverState && this.lastHoverState.doc));
+    },
+
     _setActiveHoverPairs(itemID, pairs) {
         // A tooltip still showing another paper's meaning goes (after a quick
         // tab switch, the pointer may not have moved since).
         if (itemID !== this.activeHoverItemID && this.hoverPinnedDoc) this._forgetHover(this.hoverPinnedDoc);
         this.activeHoverItemID = itemID;
         this.activeHoverMap = this._buildHoverMap(pairs || []);
+        this._entriesByKey = this._indexByKey(this.activeHoverMap);
         this._signedForms = this._findSignedForms(this.activeHoverMap);
         // The meanings changed, so the next mouse move redraws the tooltip.
         this._renderedSig = null;
@@ -3668,16 +4020,33 @@ var AbbreviationHelper = {
         const addVariant = (key, e) => {
             if (key && !map.has(key)) map.set(key, e);
         };
+        const dicts = this.dictionaries || {};
         for (const e of entries) {
             // Spellings PDF text extraction produces.
             addVariant(e.abbr.replace(/β/g, 'b').replace(/Β/g, 'B'), e);
             addVariant(plainSigns(e.abbr), e);
             // Papers define one number and use both: "extracellular vesicles
             // (EVs)" then "EV", or "extracellular vesicle (EV)" then "EVs".
-            addVariant(singularShortForm(e.abbr), e);
-            for (const plural of pluralShortForms(e.abbr)) addVariant(plural, e);
+            const singular = singularShortForm(e.abbr) || e.abbr;
+            addVariant(singular, e);
+            for (const plural of pluralShortForms(singular, p => isNameOfItsOwn(p, singular, dicts))) addVariant(plural, e);
         }
         return map;
+    },
+
+    /**
+     * The same entries by the key all spellings of a short form share, so that
+     * IL6 is explained where the paper defines IL-6, and TNFα where it defines
+     * TNF-α. Null where two entries share a key: only the exact spelling tells
+     * them apart then.
+     */
+    _indexByKey(map) {
+        const byKey = new Map();
+        for (const entry of map.values()) {
+            const key = shortFormKey(entry.abbr), other = byKey.get(key);
+            byKey.set(key, other === undefined || other === entry || other && other.term === entry.term ? entry : null);
+        }
+        return byKey;
     },
 
     /**
@@ -3697,32 +4066,43 @@ var AbbreviationHelper = {
 
     /**
      * Attach hover listeners to every reader page that shows PDF text (the
-     * PDF view or its Reading Mode) and does not have them yet. Listeners
-     * stay attached while the meanings change (they always read the current
-     * map), so this never tears anything down and is cheap to call often.
+     * PDF view or its Reading Mode) and does not have them yet, in tabs and in
+     * windows of their own. Listeners stay attached while the meanings change
+     * (they always read the current map), so this never tears anything down
+     * and is cheap to call often.
      */
     _installHoverForAllWindows() {
         if (this._stopped || !this._anyTooltipOn()) return;
-        if ((!this.activeHoverMap || !this.activeHoverMap.size) && !this._enabledDatabases().length
-            && !this.usesEnabled) return;
         this._pruneHoverDocs();
         let windows = [];
         try { windows = Zotero.getMainWindows(); } catch (e) { windows = []; }
-        for (let win of windows) {
-            try { this._installHoverInWindow(win); } catch (e) { this.log('Failed to install hover in window: ' + e); }
+        const readers = this._openReaders();
+        for (const win of windows) {
+            try {
+                this._followKeysIn(win);
+                // Without the list of readers, every frame of the window is
+                // looked at, and pages are taken to show the selected tab.
+                if (!readers) this._installHoverIn(this._getReaderDocuments(win), null);
+            } catch (e) { this.log('Failed to install hover in window: ' + e); }
+        }
+        for (const reader of readers || []) {
+            try {
+                if (!reader._iframeWindow) continue;        // still opening
+                if (reader._window) this._followKeysIn(reader._window);
+                this._installHoverIn(this._getReaderDocuments(reader._iframeWindow), reader);
+            } catch (e) { this.log('Failed to install hover in a reader: ' + e); }
         }
     },
 
-    _installHoverInWindow(window) {
-        this._followKeysIn(window);
-        const docs = this._getReaderDocuments(window);
+    _installHoverIn(docs, reader) {
         for (let doc of docs) {
             if (!doc || !doc.body) continue;
+            if (reader) this._docReader.set(doc, reader);
             if (this.hoverDocs.some(rec => rec.doc === doc)) continue;
             if (!this._showsPdfText(doc)) continue;
             const move = (event) => this._onReaderMouseMove(doc, event);
             const out = (event) => this._onReaderMouseLeave(doc, event);
-            const scroll = () => this._forgetHover(doc);
+            const scroll = (event) => this._onReaderScroll(doc, event);
             const click = (event) => this._onReaderClick(doc, event);
             const keydown = (event) => this._onReaderKeyDown(doc, event);
             const keyup = (event) => this._onReaderKeyUp(doc, event);
@@ -3790,9 +4170,10 @@ var AbbreviationHelper = {
 
     /** Forget reader pages that have gone away (a closed tab, a reloaded PDF). */
     _pruneHoverDocs() {
-        this.hoverDocs = (this.hoverDocs || []).filter(rec => {
-            try { return !!(rec.doc && rec.doc.defaultView); } catch (e) { return false; }
-        });
+        const open = rec => { try { return !!(rec.doc && rec.doc.defaultView); } catch (e) { return false; } };
+        const gone = this.hoverDocs.filter(rec => !open(rec));
+        if (gone.some(rec => this._inUse(rec.doc))) this._letGo();
+        this.hoverDocs = this.hoverDocs.filter(open);
     },
 
     _getReaderDocuments(window) {
@@ -3819,6 +4200,7 @@ var AbbreviationHelper = {
     },
 
     _removeHoverListeners() {
+        this._letGo();
         for (let rec of this.hoverDocs || []) {
             try {
                 rec.doc.removeEventListener('mousemove', rec.move, true);
@@ -3844,7 +4226,6 @@ var AbbreviationHelper = {
             } catch (e) {}
         }
         this.keyWindows = [];
-        this.lastHoverState = null;
     },
 
     _onReaderMouseMove(doc, event) {
@@ -3861,6 +4242,7 @@ var AbbreviationHelper = {
             this._clearCorridor();
             return;
         }
+        if (!this._useMeaningsOf(doc)) return;
         // On the way from the word to a tooltip with links: hold it still for
         // a moment so the pointer can reach it across other words.
         if (this._inTooltipCorridor(doc, x, y)) {
@@ -3944,6 +4326,7 @@ var AbbreviationHelper = {
 
     /** Show, keep or hide the tooltip for whatever is under (x, y). */
     _hoverAt(doc, x, y, target, knownToken) {
+        if (!this._useMeaningsOf(doc)) return;
         const token = knownToken !== undefined ? knownToken : this._wordAtPoint(doc, x, y);
         if (!token) {
             this.lastHoverState = null;
@@ -3976,7 +4359,17 @@ var AbbreviationHelper = {
      */
     _onReaderMouseLeave(doc, event) {
         if (event && event.relatedTarget) return;
-        this._forgetHover(doc);
+        if (this._inUse(doc)) this._forgetHover(doc);
+    },
+
+    /** Scrolling moves the word away; not when it is the tooltip's own list, or another page. */
+    _onReaderScroll(doc, event) {
+        if (this._inUse(doc) && !this._eventInTooltip(doc, event)) this._forgetHover(doc);
+    },
+
+    /** Is a tooltip shown, or about to be, in this page? */
+    _inUse(doc) {
+        return [this.hoverPinnedDoc, (this.lastHoverState || {}).doc, (this._intent || {}).doc, (this._pendingHover || {}).doc].includes(doc);
     },
 
     /**
@@ -4116,7 +4509,7 @@ var AbbreviationHelper = {
      * another.
      */
     _renderHoverFromState(state) {
-        if (!state || !state.doc || !state.token) return;
+        if (!state || !state.doc || !state.token || !this._useMeaningsOf(state.doc)) return;
         const doc = state.doc;
         const token = state.token;
         const meaningOn = this.hoverEnabled && this._modifierSatisfied(this.tooltipModifier);
@@ -4147,7 +4540,7 @@ var AbbreviationHelper = {
             }
             links = this._lookupDatabaseLinks(token, state.moleculeName);
         }
-        const uses = usesOn ? this._usesOf(usesWord, state) : null;
+        const uses = usesOn ? this._usesOf(usesWord) : null;
 
         if (!meaning && !links && !uses) {
             this._renderedSig = null;
@@ -4183,8 +4576,12 @@ var AbbreviationHelper = {
         // the tooltip section, and the hover listener's early-out.
         if (!this.databaseLinksEnabled) return [];
         const all = (this.dictionaries && this.dictionaries.databases) || [];
-        return all.filter(d => d && this._isDatabaseOn(d));
+        const off = this._disabledDatabaseLabels(), on = this._enabledDatabaseLabels();
+        return all.filter(d => this._isDatabaseOn(d, off, on));
     },
+
+    // The two preferences hold names separated by "|", which a name may contain.
+    _storedLabel(label) { return String(label).replace(/\|/g, '/').trim(); },
 
     /**
      * Whether one database is currently on. The menu is authoritative: an
@@ -4192,10 +4589,11 @@ var AbbreviationHelper = {
      * a database shipped as `enabled: false` can still be switched on rather
      * than being a checkbox that does nothing.
      */
-    _isDatabaseOn(db) {
+    _isDatabaseOn(db, off = this._disabledDatabaseLabels(), on = this._enabledDatabaseLabels()) {
         if (!db || !db.label) return false;
-        if (this._disabledDatabaseLabels().has(db.label)) return false;
-        if (this._enabledDatabaseLabels().has(db.label)) return true;
+        const label = this._storedLabel(db.label);
+        if (off.has(label)) return false;
+        if (on.has(label)) return true;
         return db.enabled !== false;
     },
 
@@ -4218,8 +4616,9 @@ var AbbreviationHelper = {
         // Both lists are maintained so the two prefs can never disagree.
         const off = this._disabledDatabaseLabels();
         const on = this._enabledDatabaseLabels();
-        if (enabled) { off.delete(label); on.add(label); }
-        else { on.delete(label); off.add(label); }
+        const name = this._storedLabel(label);
+        if (enabled) { off.delete(name); on.add(name); }
+        else { on.delete(name); off.add(name); }
         this._setPref('disabledDatabases', [...off].join('|'));
         this._setPref('enabledDatabases', [...on].join('|'));
     },
@@ -4332,13 +4731,13 @@ var AbbreviationHelper = {
         return part ? Object.assign({ part: part.text }, part.entry) : null;
     },
 
-    /** The entry for exactly this short form, however its hyphens are written. */
+    /** The entry for exactly this short form, in any of its spellings. */
     _entryFor(shortForm) {
         const map = this.activeHoverMap;
         for (const v of [shortForm, plainSigns(shortForm), shortForm.replace(/β/g, 'b').replace(/Β/g, 'B')]) {
             if (map.has(v)) return map.get(v);
         }
-        return null;
+        return (this._entriesByKey && this._entriesByKey.get(shortFormKey(shortForm))) || null;
     },
 
     /**
@@ -4359,7 +4758,7 @@ var AbbreviationHelper = {
             return this._affixed(prefixed, m => lead + m);
         }
         const suffix = /^(.+)-([A-Za-z]+)$/.exec(plain);
-        const pattern = suffix && this.HOVER_SUFFIXES[suffix[2].toLowerCase()];
+        const pattern = suffix && own(this.HOVER_SUFFIXES, suffix[2].toLowerCase());
         const suffixed = pattern && this._entryFor(suffix[1]);
         if (suffixed) return this._affixed(suffixed, m => pattern.replace('X', () => m));
         return null;
@@ -4382,11 +4781,9 @@ var AbbreviationHelper = {
      * others (CD-1, CD-3, CD-4).
      */
     _glossaryMeanings(name) {
-        const { commonKnownDefs = {}, pubmed } = this.dictionaries || {};
-        const meanings = n => [].concat(commonKnownDefs[n] || []).map(o => String(o.term || o))
-            .concat(readGlossaryEntry(pubmed && pubmed.terms[glossaryKey(n)]).map(m => m.term));
-        const own = meanings(name), series = /^(.*-)\d+\p{L}?$/u.exec(name);
-        if (own.length || !series) return own;
+        const meanings = n => glossaryMeanings(n, this.dictionaries || {});
+        const itsOwn = meanings(name), series = /^(.*-)\d+\p{L}?$/u.exec(name);
+        if (itsOwn.length || !series) return itsOwn;
         const members = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => meanings(series[1] + n)).filter(m => m.length);
         return members.length >= 3 ? members.flat() : [];
     },
@@ -4775,7 +5172,7 @@ var AbbreviationHelper = {
 
 
     // The note detection appends to every meaning the paper does not confirm:
-    // "... (common term; not explicitly defined in this paper)".
+    // "... (common term; no definition found in this paper)".
     NOTE_RE: /^(.*?)\s+\(((?:probable meaning|possible meanings from|from another paper|from \d+ other papers|common term|common possible meanings|usual meaning)[^()]*)\)$/,
 
     /** A meaning and the note on where it comes from ('' when it has none). */
@@ -4806,30 +5203,35 @@ var AbbreviationHelper = {
      * scan; if not, it is read and the tooltip drawn again once it is there.
      * Null when there is nothing to show yet.
      */
-    _usesOf(word, state) {
+    _usesOf(word) {
         const itemID = this.activeHoverItemID;
         if (!word || itemID == null) return null;
         const text = this.textCache.get(itemID);
         if (typeof text !== 'string') {
-            this._readTextThenRedraw(itemID, state);
+            this._readTextThenRedraw(itemID);
             return null;
         }
         // The last result is kept: pointing at the same word again is free.
         const memo = this._usesMemo;
         const result = memo && memo.itemID === itemID && memo.word === word && memo.count === this.usesCount
-            ? memo.result : findUses(text, word, Math.max(1, this.usesCount), 15);
+            ? memo.result : findUses(text, word, Math.max(1, this.usesCount), 15,
+                plural => isNameOfItsOwn(plural, word, this.dictionaries || {}));
         this._usesMemo = { itemID, word, count: this.usesCount, result };
         return result;
     },
 
-    /** Read a paper's text again (it was evicted), then redraw if the pointer stayed. */
-    _readTextThenRedraw(itemID, state) {
-        if (this._readingText) return;
-        this._readingText = Zotero.Items.getAsync(itemID)
+    /**
+     * Read a paper's text again (it was evicted), then redraw for the word
+     * the pointer is on by then, if it is still in that paper.
+     */
+    _readTextThenRedraw(itemID) {
+        if (this._textReads.has(itemID)) return;
+        Zotero.Items.getAsync(itemID)
             .then(item => this._textForItem(item))
-            .then(() => { if (!this._stopped && this.lastHoverState === state) this._renderHoverFromState(state); })
-            .catch(e => this.log('Could not read the text for where a word is used: ' + e))
-            .finally(() => { this._readingText = null; });
+            .then(() => {
+                if (!this._stopped && this.lastHoverState && this.activeHoverItemID === itemID) this._renderHoverFromState(this.lastHoverState);
+            })
+            .catch(e => this.log('Could not read the text for where a word is used: ' + e));
     },
 
     /**
@@ -4862,46 +5264,77 @@ var AbbreviationHelper = {
      * from for its Back button, then the word is marked for a moment.
      */
     async _jumpToUse(doc, use, word) {
-        const reader = this._activeReader();
+        const reader = this._docReader.get(doc) || this._activeReader();
         this._forgetHover(this.hoverPinnedDoc || doc);
         if (!reader || typeof reader.navigate !== 'function') return;
         await reader.navigate({ pageIndex: use.pageIndex });
-        await this._markUse(doc, use, word);
+        await this._markUse(doc, use);
     },
 
     /**
      * Mark a use on its page for a moment and bring it to the middle of the
      * view, in the PDF view. The page may still be drawing after the jump, so
      * its text is waited for, up to 2 s. Reading Mode has no pages to search,
-     * so there the jump to the page is all.
+     * so there the jump to the page is all, as it is where the page's own text
+     * does not say for certain which place was meant.
      */
-    async _markUse(doc, use, word) {
+    async _markUse(doc, use) {
         const selector = '.page[data-page-number="' + (use.pageIndex + 1) + '"] .textLayer';
-        let layer = null;
         for (let i = 0; i < 20 && !this._stopped; i++) {
-            try { layer = doc.querySelector(selector); } catch (e) { return; }
-            if (layer && layer.textContent.trim()) break;
-            layer = null;
-            await new Promise(r => setTimeout(r, 100));
-        }
-        if (!layer || this._stopped) return;
-        // The use's place among the word's uses on the page, counted again in
-        // the pieces of text the page is drawn with.
-        const re = usesPattern(word);
-        let seen = 0;
-        const walker = doc.createTreeWalker(layer, 4 /* NodeFilter.SHOW_TEXT */);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            re.lastIndex = 0;
-            let m;
-            while ((m = re.exec(node.nodeValue))) {
-                if (seen++ < use.nthOnPage) continue;
-                const range = doc.createRange();
-                range.setStart(node, m.index);
-                range.setEnd(node, m.index + m[0].length);
-                this._flashRange(doc, layer, range);
+            let layer = null;
+            try {
+                if (!doc.querySelector('.page')) return;
+                layer = doc.querySelector(selector);
+            } catch (e) { return; }
+            if (layer && layer.textContent.trim()) {
+                const range = this._rangeOfUse(doc, layer, use);
+                if (range) this._flashRange(doc, layer, range);
                 return;
             }
+            await new Promise(r => setTimeout(r, 100));
         }
+    },
+
+    /**
+     * Where a use stands in the text a page is drawn with, or null. That text
+     * comes in pieces that can end anywhere, also inside a word ("Pol " and
+     * "II"), with ligatures, and with the page's headers, which findUses()
+     * leaves out. So the pieces are joined, without spaces and hyphens, and the
+     * place counts whose surroundings are most like those of the use.
+     */
+    _rangeOfUse(doc, layer, use) {
+        const bare = s => plainSigns(s).normalize('NFD').replace(/[\s\p{M}…-]/gu, '');
+        let page = '';
+        const at = [];              // for each character of `page`: { node, start, end }
+        const walker = doc.createTreeWalker(layer, 4 /* NodeFilter.SHOW_TEXT */);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            let start = 0;
+            for (const sign of node.nodeValue) {
+                const end = start + sign.length;
+                for (const c of bare(sign)) {
+                    page += c;
+                    for (let i = 0; i < c.length; i++) at.push({ node, start, end });
+                }
+                start = end;
+            }
+        }
+        const word = bare(use.match), before = bare(use.before), after = bare(use.after);
+        if (!word) return null;
+        const alike = (i) => {
+            let left = 0, right = 0;
+            while (left < before.length && page[i - 1 - left] === before[before.length - 1 - left]) left++;
+            while (right < after.length && page[i + word.length + right] === after[right]) right++;
+            return left + right;
+        };
+        const places = [];
+        for (let i = page.indexOf(word); i >= 0; i = page.indexOf(word, i + 1)) places.push({ i, score: alike(i) });
+        places.sort((a, b) => b.score - a.score);
+        const [best, next] = places;
+        if (!best || best.score < Math.min(6, before.length + after.length) || (next && next.score === best.score)) return null;
+        const range = doc.createRange(), first = at[best.i], last = at[best.i + word.length - 1];
+        range.setStart(first.node, first.start);
+        range.setEnd(last.node, last.end);
+        return range;
     },
 
     // The colour Zotero's reader gives the current match of a search
@@ -4988,7 +5421,9 @@ var AbbreviationHelper = {
             tip.setAttribute('role', 'tooltip');
             tip.style.position = 'fixed';
             tip.style.zIndex = '2147483647';
-            tip.style.maxWidth = '480px';
+            // Never larger than the page's window: a long list scrolls inside.
+            Object.assign(tip.style, { boxSizing: 'border-box', maxWidth: 'min(480px, calc(100vw - 16px))',
+                maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain', overflowWrap: 'anywhere' });
             tip.style.padding = '6px 8px';
             tip.style.borderRadius = '6px';
             const light = this.tooltipTheme === 'light';
@@ -5128,7 +5563,8 @@ var AbbreviationHelper = {
         event.preventDefault();
         event.stopPropagation();
         if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-        choose();
+        // A key held down repeats; one press opens one page.
+        if (!event.repeat) choose();
     },
 
     /**
@@ -5215,18 +5651,9 @@ var AbbreviationHelper = {
         if (JSON.stringify(this.modifierState) !== before && !this._pointerOnTooltip) this._refreshHoverFromLastState(doc);
     },
 
+    /** Open a page in the user's browser. Zotero refuses anything but http(s). */
     _openExternalURL(url) {
-        try {
-            if (typeof Zotero !== 'undefined' && Zotero.launchURL) {
-                Zotero.launchURL(url);
-                return;
-            }
-        } catch (e) {}
-        try {
-            if (this.hoverPinnedDoc && this.hoverPinnedDoc.defaultView) {
-                this.hoverPinnedDoc.defaultView.open(url, '_blank', 'noopener');
-            }
-        } catch (e) {}
+        try { Zotero.launchURL(url); } catch (e) { this.log('Could not open ' + url + ': ' + e); }
     },
 
     // How long a tooltip takes to fade: off its word, and off the tooltip

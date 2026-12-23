@@ -57,8 +57,8 @@ function makeZotero() {
     getActiveZoteroPane: () => ({ getSelectedItems: () => [] }),
     Promise: { delay: ms => wait(ms) },
     PreferencePanes: {
-      register(o) { panes.registered = o; return 'pane-1'; },
-      unregister() { panes.unregistered = true; }
+      async register(o) { panes.registered = o; return 'pane-1'; },
+      unregister(id) { panes.unregistered = id === 'pane-1'; }
     },
     Reader: {
       registerEventListener(type, fn) { readerMenus.add(type); },
@@ -123,7 +123,7 @@ function makeZotero() {
   const win = z.Zotero.getMainWindow();
   check('the main window follows the modifier keys', win._keys.length === 2, win._keys.length + '');
 
-  z.sandbox.shutdown();
+  await z.sandbox.shutdown();
   await wait(10);
   check('shutdown stops following them', win._keys.length === 0, win._keys.length + ' left');
   check('shutdown removes the Tools menu', !z.doc.getElementById('abbreviation-helper-menu'));
@@ -140,7 +140,7 @@ function makeZotero() {
   await wait(30);
   check('it starts again after a shutdown', !!z.doc.getElementById('abbreviation-helper-menu')
     && z.Zotero.AbbreviationHelper === z.sandbox.AbbreviationHelper);
-  z.sandbox.shutdown();
+  await z.sandbox.shutdown();
   await wait(10);
   check('and shuts down cleanly again', !z.doc.getElementById('abbreviation-helper-menu') && z.timers.size === 0);
 

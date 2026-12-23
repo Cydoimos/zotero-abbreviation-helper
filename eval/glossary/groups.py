@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+import sklearn
 from sklearn.cluster import KMeans
 
 GROUPS = 12
@@ -25,8 +26,15 @@ def main(folder):
         with open(folder / name, newline='', encoding='utf8') as f:
             return list(csv.reader(f))
 
-    name = dict(rows('fieldnames.csv'))
-    field_of = {pair: name.get(field, field) for pair, field in rows('pairfield.csv')}
+    def mapping(name):
+        table = rows(name)
+        found = dict(table)
+        if len(found) != len(table):
+            sys.exit(f'{name} gives something two values; decide which one counts.')
+        return found
+
+    name = mapping('fieldnames.csv')
+    field_of = {pair: name.get(field, field) for pair, field in mapping('pairfield.csv').items()}
     total = {sf: int(papers) for sf, papers, _ in rows('totals.csv')}
     papers_in, usual_field = Counter(), {}
     for pair, sf, _, papers in rows('pairs.csv'):
@@ -69,7 +77,8 @@ def main(folder):
         print(chr(97 + k), ', '.join(own[:8]))
     with open(folder / 'groups.json', 'w', encoding='utf8') as f:
         json.dump({'group': {f: int(label[at[f]]) for f in fields},
-                   'affinity': (grouped / against_chance(grouped)).round(3).tolist()}, f)
+                   'affinity': (grouped / against_chance(grouped)).round(3).tolist(),
+                   'made_with': {'numpy': np.__version__, 'scikit-learn': sklearn.__version__}}, f)
 
 
 if __name__ == '__main__':

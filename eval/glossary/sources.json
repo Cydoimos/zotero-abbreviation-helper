@@ -1,0 +1,28 @@
+{
+ "pairs.csv": {
+  "rows": 129112,
+  "sha256": "0f6e9ef2860aff0cc54a6ce8afb699aed75ff9cd4593999be87b2beef0373429"
+ },
+ "totals.csv": {
+  "rows": 78363,
+  "sha256": "07dfb34d7006cdf578e08877cf6ff4e72d37c8139340adba9535cb8339632bf4"
+ },
+ "fieldnames.csv": {
+  "rows": 1448,
+  "sha256": "40d0fbfdfe735f429153651462ef9980a21412b57aaa6b05a0f7030ee7ae3aab"
+ },
+ "pairfield.csv": {
+  "rows": 128942,
+  "sha256": "c6f39dac610119aa311c81debac8cc5fdd8f63dd86153ea027263fb9ea706396"
+ },
+ "cooccurring.csv": {
+  "sha256": "3d3060d5aa3e3717ee6b69f6b0996e61a38765c5794fac444d9a12972178a880"
+ },
+ "groups.json": {
+  "sha256": "ccbf3c170f34d9594614f5922dc8efde0fd79deca9c9971e3a81fb1fdc16ccd8",
+  "madeWith": {
+   "numpy": "2.5.3",
+   "scikit-learn": "1.9.1"
+  }
+ }
+}

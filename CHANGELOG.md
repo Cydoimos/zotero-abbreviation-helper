@@ -11,8 +11,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   ([Allie](http://allie.dbcls.jp/)), joins the short one written by hand.
   Where an abbreviation has several meanings, the plugin goes by the fields the
   paper is about, and shows none if that leaves doubt. The tooltip says
-  "Usual meaning in PubMed". In the papers kept aside for testing, it now
-  explains 77 % of the undefined abbreviations instead of 54 %.
+  "Usual meaning in PubMed". In the papers kept aside for testing, 74 % of the
+  undefined abbreviations now get the right meaning instead of 51 %.
 - **Correct or ignore an abbreviation with a right-click** in the reader.
   **Edit “…”…** changes the meaning, in every paper; edit it again and leave
   it empty to go back to the meaning found for each paper. **Ignore “…”** stops
@@ -20,6 +20,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **A pause before a tooltip shows**, under Appearance: with 100, 250 or
   500 ms, a pointer passing over a word on its way elsewhere brings up
   nothing. Off by default. (By @lnatero in #4.)
+
+- **Papers opened in a window of their own** get tooltips too.
 
 ### Changed
 - **The tooltip stays under its word** instead of following the pointer, and
@@ -33,11 +35,40 @@ This project follows [Semantic Versioning](https://semver.org/).
   Names of several words are recognised for any enzyme ("DNA helicase",
   "HMG-CoA reductase"), and only while pointing at them; in "JNK pathway" the
   links now search for JNK.
-
-- Your own definitions and the ignore list cover every spelling of an
-  abbreviation: "IL-6" also covers "IL6", and "TNF-α" also "TNFα".
+- **Every spelling of an abbreviation counts as one**: where a paper defines
+  "IL-6", "IL6" is explained too, and so are "TNFα" for "TNF-α" and "EV" inside
+  "EV-mediated". The same goes for your own definitions, the ignore list and
+  the list of uses.
+- A paper that gives an abbreviation two meanings shows both ("RT": reverse
+  transcription / room temperature), and "EVs" and "EV" can mean two things.
+- **Scan This PDF and Copy List** reads the PDF again instead of repeating the
+  last result, and a PDF that was replaced is read again when you open it.
+- "Common term" and "Usual meaning in PubMed" now say "no definition found in
+  this paper" rather than that there is none.
+- The accuracy table in the README says what it measures. Its last row was
+  called "outputs that are right", but only counted abbreviations that are in
+  the reference labels, whatever meaning they got.
 
 ### Fixed
+- **A tooltip always belongs to the paper it is in.** After switching to a PDF
+  that was still being read, or could not be, the last paper's meanings could
+  show; a right-click could offer to edit the other paper's abbreviation.
+- **Your abbreviations file is safer.** If saving fails, the old file stays and
+  you are told, where the plugin used to write over it a second time. A part
+  typed in the wrong shape is named in the settings and never overwritten. The
+  last version is kept as `abbreviations.json.bak`.
+- A stray "(;)" in a PDF, or the word "constructor" in brackets, no longer
+  costs the paper all its meanings.
+- **Forget learned definitions** no longer learns the open paper again at once,
+  and works while meanings are off. What a paper taught is forgotten when you
+  delete it from Zotero.
+- **Settings…** in the Tools menu opens this plugin's settings, and they follow
+  changes made in the reader while they are open.
+- Going to a use marks the right one when the PDF draws the word in pieces or
+  repeats it in the page header.
+- A tooltip taller than the window scrolls, and a number key held down opens
+  one page, not many.
+- Updating or closing Zotero waits for what is still being saved.
 - Lab shorthand that means something else in medicine (TBE, PFA, CTP, TAE and
   nine others) is only explained that way in papers that speak of lab work.
 - **Abbreviations inside compounds are explained**: "PDAC-looking",

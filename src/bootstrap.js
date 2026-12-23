@@ -43,9 +43,10 @@ async function startup({ id, version, rootURI }) {
     // Settings live in Zotero's Settings window. This is the only place they
     // can all be changed without the menu closing after each one — on macOS
     // the Tools menu is a native NSMenu and always dismisses on selection.
+    // Not waited for: the menu should not depend on it.
     AbbreviationHelper.registerPreferencePane();
     // "Edit “SF”…" and "Ignore “SF”" in the reader's right-click menu.
-    if (typeof AbbreviationHelper.registerReaderMenu === 'function') AbbreviationHelper.registerReaderMenu();
+    AbbreviationHelper.registerReaderMenu();
 
     // Main windows opened later get the menu through onMainWindowLoad below,
     // which Zotero calls for every one of them.
@@ -87,22 +88,25 @@ async function addUIWhenReady() {
 }
 
 /**
- * Called when the plugin is disabled or Zotero is shutting down.  Removes
- * UI and unloads the main implementation.
+ * Called when the plugin is disabled or updated, or Zotero is shutting down.
+ * Removes UI and unloads the main implementation.  Zotero waits for the
+ * promise, so whatever was being saved is saved before an updated version
+ * starts (stop() gives up after a few seconds).
  */
-function shutdown() {
+async function shutdown() {
     log("Shutting down");
-    if (AbbreviationHelper) {
-        // First, so a scan still waiting on Zotero's PDF worker cannot attach
-        // listeners after everything below has been removed.
-        if (typeof AbbreviationHelper.stop === 'function') AbbreviationHelper.stop();
-        AbbreviationHelper.unregisterPreferencePane();
-        if (typeof AbbreviationHelper.unregisterReaderMenu === 'function') AbbreviationHelper.unregisterReaderMenu();
-        AbbreviationHelper._unwatchPrefs();
-        AbbreviationHelper.removeFromAllWindows();
-        try { delete Zotero.AbbreviationHelper; } catch (e) {}
-        AbbreviationHelper = undefined;
-    }
+    if (!AbbreviationHelper) return;
+    const helper = AbbreviationHelper;
+    AbbreviationHelper = undefined;
+    // First, so a scan still waiting on Zotero's PDF worker cannot attach
+    // listeners after everything below has been removed.
+    const saved = helper.stop();
+    helper.unregisterPreferencePane();
+    helper.unregisterReaderMenu();
+    helper._unwatchPrefs();
+    helper.removeFromAllWindows();
+    try { delete Zotero.AbbreviationHelper; } catch (e) {}
+    await saved;
 }
 
 // Window hooks, called by Zotero 7+ for every main window opened or closed
