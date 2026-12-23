@@ -1483,6 +1483,82 @@ var AbbreviationHelper = {
         this.initialized = true;
     },
 
+    /* ---- Right-click in the reader --------------------------------------- */
+    /**
+     * Add "Ignore “SF”" to the reader's own context menu when the word
+     * right-clicked has a meaning, so a wrong detection can be dropped where
+     * it is seen. Optional: without the Reader API the Tools menu's "Ignore
+     * an Abbreviation…" remains. Ignored entries are listed, and can be taken
+     * back, under Tools → Abbreviation Helper → Ignored Abbreviations.
+     */
+    registerReaderMenu() {
+        try {
+            if (!Zotero.Reader || typeof Zotero.Reader.registerEventListener !== 'function') return false;
+            this._viewMenuHandler = (event) => this._onViewContextMenu(event);
+            Zotero.Reader.registerEventListener('createViewContextMenu', this._viewMenuHandler, this.id);
+            return true;
+        } catch (e) {
+            this.log('Could not add to the reader\'s context menu: ' + e);
+            return false;
+        }
+    },
+
+    unregisterReaderMenu() {
+        try {
+            if (this._viewMenuHandler && Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === 'function') {
+                Zotero.Reader.unregisterEventListener('createViewContextMenu', this._viewMenuHandler);
+            }
+        } catch (e) {}
+        this._viewMenuHandler = null;
+        this._contextAbbr = null;
+    },
+
+    // How long the word under a right-click stays the menu's subject. The
+    // reader builds its menu straight after the click; this only keeps a
+    // menu opened another way (the keyboard) from naming an old word.
+    CONTEXT_MS: 2000,
+
+    /** A right-click on the page: remember the abbreviation under it, if any. */
+    _onReaderContextMenu(doc, event) {
+        this._clearContextAbbr();
+        if (this._stopped || !event) return;
+        let entry = null;
+        try {
+            const token = this._wordAtPoint(doc, event.clientX, event.clientY);
+            entry = token ? this._lookupHover(token) : null;
+        } catch (e) {}
+        if (entry && entry.abbr) this._contextAbbr = { abbr: entry.abbr, at: Date.now() };
+        // The menu covers the tooltip; it would otherwise linger under it.
+        this._forgetHover(doc);
+    },
+
+    _clearContextAbbr() {
+        this._contextAbbr = null;
+    },
+
+    _onViewContextMenu(event) {
+        const c = this._contextAbbr;
+        this._clearContextAbbr();
+        if (!c || this._stopped || !event || typeof event.append !== 'function') return;
+        if (Date.now() - c.at > this.CONTEXT_MS) return;
+        const abbr = c.abbr;
+        event.append({
+            label: 'Ignore \u201c' + abbr + '\u201d (Abbreviation Helper)',
+            onCommand: () => {
+                this._ignoreFromReader(abbr).catch(err => this.log('Ignore failed: ' + err));
+            }
+        });
+    },
+
+    async _ignoreFromReader(abbr) {
+        try {
+            await this._ignoreAbbreviation(abbr);
+        } catch (e) {
+            this.log('Could not add to the ignore list: ' + e);
+            try { Zotero.alert(Zotero.getMainWindow ? Zotero.getMainWindow() : null, 'Abbreviation Helper', this._saveFailedMessage()); } catch (e2) {}
+        }
+    },
+
     /* ---- Preference pane (Zotero 7+) ------------------------------------ */
     /**
      * Register the pane in Zotero's Settings window. Optional: if the API is
@@ -3188,6 +3264,7 @@ var AbbreviationHelper = {
             const keydown = (event) => this._onReaderKeyDown(doc, event);
             const keyup = (event) => this._onReaderKeyUp(doc, event);
             const blur = () => this._onReaderBlur(doc);
+            const contextmenu = (event) => this._onReaderContextMenu(doc, event);
             // Key-up is listened for on the window only: it sees every key-up
             // the document does, so listening on both ran the handler twice.
             const keyTarget = doc.defaultView || doc;
@@ -3195,10 +3272,11 @@ var AbbreviationHelper = {
             doc.addEventListener('mouseleave', out, true);
             doc.addEventListener('scroll', scroll, true);
             doc.addEventListener('click', click, true);
+            doc.addEventListener('contextmenu', contextmenu, true);
             doc.addEventListener('keydown', keydown, true);
             keyTarget.addEventListener('keyup', keyup, true);
             try { if (doc.defaultView) doc.defaultView.addEventListener('blur', blur, true); } catch (e) {}
-            this.hoverDocs.push({ doc, move, out, scroll, click, keydown, keyup, keyTarget, blur });
+            this.hoverDocs.push({ doc, move, out, scroll, click, contextmenu, keydown, keyup, keyTarget, blur });
         }
     },
 
@@ -3284,6 +3362,7 @@ var AbbreviationHelper = {
                 rec.doc.removeEventListener('mouseleave', rec.out, true);
                 rec.doc.removeEventListener('scroll', rec.scroll, true);
                 if (rec.click) rec.doc.removeEventListener('click', rec.click, true);
+                if (rec.contextmenu) rec.doc.removeEventListener('contextmenu', rec.contextmenu, true);
                 if (rec.keydown) rec.doc.removeEventListener('keydown', rec.keydown, true);
                 if (rec.keyup) (rec.keyTarget || rec.doc).removeEventListener('keyup', rec.keyup, true);
                 try { if (rec.doc.defaultView && rec.blur) rec.doc.defaultView.removeEventListener('blur', rec.blur, true); } catch (e) {}

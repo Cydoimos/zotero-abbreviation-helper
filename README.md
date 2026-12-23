@@ -101,6 +101,15 @@ Definitions you add there are authoritative: they are shown even when a paper de
 the short form differently. A definition or ignore entry covers the singular and the
 plural ("EV" also covers "EVs").
 
+To ignore a wrong detection, right-click the abbreviation in the reader
+and choose **Ignore “…” (Abbreviation Helper)**. Ignored abbreviations are listed under
+Meanings in the settings and under **Tools → Abbreviation Helper → Ignored
+Abbreviations**.
+
+![Right-clicking "Vol" in a paper's table and choosing Ignore "Vol" (Abbreviation Helper)](docs/ignore.gif)
+
+<sub>Paper shown: Guidoboni et al., *Invest. Ophthalmol. Vis. Sci.* 55, 4105 (2014).</sub>
+
 **Use definitions from my other papers** (on by default) remembers the definitions in
 the papers you open and offers them for papers that use an abbreviation without
 defining it. Researchers tend to read many papers from one field, where an abbreviation

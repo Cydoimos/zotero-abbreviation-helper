@@ -44,6 +44,8 @@ async function startup({ id, version, rootURI }) {
     // can all be changed without the menu closing after each one — on macOS
     // the Tools menu is a native NSMenu and always dismisses on selection.
     AbbreviationHelper.registerPreferencePane();
+    // "Ignore “SF”" in the reader's right-click menu.
+    if (typeof AbbreviationHelper.registerReaderMenu === 'function') AbbreviationHelper.registerReaderMenu();
 
     // Main windows opened later get the menu through onMainWindowLoad below,
     // which Zotero calls for every one of them.
@@ -95,6 +97,7 @@ function shutdown() {
         // listeners after everything below has been removed.
         if (typeof AbbreviationHelper.stop === 'function') AbbreviationHelper.stop();
         AbbreviationHelper.unregisterPreferencePane();
+        if (typeof AbbreviationHelper.unregisterReaderMenu === 'function') AbbreviationHelper.unregisterReaderMenu();
         AbbreviationHelper._unwatchPrefs();
         AbbreviationHelper.removeFromAllWindows();
         try { delete Zotero.AbbreviationHelper; } catch (e) {}
