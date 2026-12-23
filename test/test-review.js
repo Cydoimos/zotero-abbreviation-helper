@@ -167,12 +167,60 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
       const got = at(text, offset);
       check('"' + key + '" is read as one in "' + text + '" at ' + offset, got.startsWith(key + ' '), got);
     }
+    // What is explained when pointing at `on` in a word: "short form = meaning", '' for nothing.
+    const over = (word, on) => {
+      const text = 'the ' + word + ' was';
+      const token = at(text, text.indexOf(on) + 1).replace(/ [\d.-]+$/, '');
+      const entry = H._lookupHover(token);
+      return { token, says: entry ? (entry.part || H._trimToken(token)) + ' = ' + entry.term : '' };
+    };
+    H._setActiveHoverPairs(1, [D('PDAC', 'pancreatic cancer'), D('CD45', 'cluster of differentiation 45'), D('EVs', 'extracellular vesicles'),
+      D('EGFR', 'growth factor receptor'), D('KRAB', 'associated box'), D('dCas9', 'dead Cas9'), D('MMP', 'mitochondrial membrane potential'),
+      D('HLA', 'human leukocyte antigen'), D('ER', 'estrogen receptor'), D('HO', 'heme oxygenase'), D('SD', 'standard deviation'),
+      D('CSF', 'cerebrospinal fluid'), D('TGF-\u03b21', 'transforming growth factor'), D('H&E', 'hematoxylin and eosin'), D('Arg3.1', 'gene 3.1'),
+      D('LNP', 'lipid nanoparticle'), D('RT', 'room temperature'), D('PCR', 'polymerase chain reaction')]);
+    const dead = 'dCas9 = dead Cas9', pdac = 'PDAC = pancreatic cancer', egfr = 'EGFR = growth factor receptor';
+    for (const [word, on, says, token] of [
+      // Each name for itself; an ending goes with the nearest.
+      ['dCas9-KRAB-MeCP2', 'KRAB', 'KRAB = associated box'], ['dCas9-KRAB-MeCP2', 'MeCP2', '', 'MeCP2'],
+      ['Zim3-dCas9-expressing', 'Zim3', '', 'Zim3'], ['Zim3-dCas9-expressing', 'expressing', dead],
+      ['EGFR-KRAS', 'EGFR', egfr, 'EGFR'], ['EGFR-KRAS', 'KRAS', '', 'KRAS'], ['EGFR-T790M', 'T790M', egfr, 'EGFR-T790M'],
+      ['EGFR-III', 'III', egfr], ['PDAC-looking', 'looking', pdac], ['pre-PDAC', 'pre', pdac],
+      ['HLA-DRB1', 'DRB1', 'HLA = human leukocyte antigen', 'HLA-DRB1'],
+      // Words side by side are not one compound.
+      ['EVs\u2014which', 'EVs', 'EVs = extracellular vesicles'], ['EVs\u2014which', 'which', '', 'which'],
+      ['PDAC.The', 'PDAC', pdac], ['PDAC.The', 'The', ''], ['PDAC.12', '12', ''], ['Arc/Arg3.1', 'Arg3', 'Arg3.1 = gene 3.1'],
+      // A minus sign is a hyphen, or says negative.
+      ['PDAC\u2212looking', 'looking', pdac], ['CD45\u2212CD31+', 'CD45', 'CD45 = cluster of differentiation 45', 'CD45'],
+      ['CD45\u2212CD31+', 'CD31', '', 'CD31'], ['Atg5\u2212/\u2212', 'Atg5', '', 'Atg5'], ['EGFR\u2212/\u2212', 'EGFR', egfr],
+      // Names with a first part that means something else here, or the same.
+      ['MMP-9', 'MMP', ''], ['PDAC-MMP-9', 'MMP', '', 'MMP-9'], ['PDAC-MMP-9', 'PDAC', pdac], ['GM-CSF', 'CSF', ''],
+      ['ER-\u03b1', 'ER', 'ER = estrogen receptor'], ['HO-1', 'HO', 'HO = heme oxygenase'], ['RT-PCR', 'PCR', 'PCR = polymerase chain reaction'],
+      ['RT-PCR', 'RT', 'PCR = polymerase chain reaction'],
+      // Signs that look alike, and plurals in capitals.
+      ['TGF-\u00df1', 'TGF', 'TGF-\u00df1 = transforming growth factor'], ['TGF\u2010\u03b21-treated', 'treated', 'TGF\u2010\u03b21 = transforming growth factor'],
+      ['H & E', 'E', 'H&E = hematoxylin and eosin'], ['SDS', 'SDS', ''], ['SDS-PAGE', 'SDS', ''], ['LNPS', 'LNPS', 'LNPS = lipid nanoparticle'],
+      ['https://doi.org/EGFR-KRAS', 'EGFR', '']
+    ]) {
+      const got = over(word, on);
+      check('pointing at "' + on + '" in "' + word + '": ' + (says || 'nothing'),
+        got.says === says && (!token || got.token === token), JSON.stringify(got));
+    }
+    // The menu, and where a word is used, are about the short form too.
+    H._wordAtPoint = () => 'PDAC-looking';
+    H._onReaderContextMenu(makeDoc(), { clientX: 1, clientY: 1 });
+    check('a right-click on "PDAC-looking" is about PDAC', H._contextAbbr && H._contextAbbr.abbr === 'PDAC'
+      && H._contextAbbr.meaning === 'pancreatic cancer', JSON.stringify(H._contextAbbr));
+    H._contextAbbr = null;
+    H._wordAtPoint = realWordAtPoint;
+    H._setActiveHoverPairs(1, [D('Pol II', 'RNA polymerase II'), D('H&E', 'hematoxylin and eosin')]);
     check('the words around them are read as usual', at('by Pol II here', 11) === 'here 10-14' && at('an H&E stain', 9) === 'stain 7-12',
       at('by Pol II here', 11) + ' / ' + at('an H&E stain', 9));
 
     // The tooltip names the part, so the meaning is not taken for the whole word's.
     const doc = makeDoc();
     H.databaseLinksEnabled = false;
+    H._setActiveHoverPairs(1, [D('PDAC', 'pancreatic ductal adenocarcinoma')]);
     H._wordAtPoint = () => 'PDAC-looking';
     H._onReaderMouseMove(doc, { clientX: 50, clientY: 50, target: null });
     const line = tip(doc) && tip(doc).childNodes[0].textContent;
@@ -181,13 +229,19 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
 
     const searched = w => { const t = H._cleanDatabaseLookupToken(w, 80); return H._isPlausibleDatabaseLookupToken(t) ? t : null; };
     for (const [w, symbol] of [['TP53-mutant', 'TP53'], ['EGFR\u2010looking', 'EGFR'], ['phospho-ERK', 'ERK'], ['EGFR-derived', 'EGFR'],
-      ['TNF-alpha', null], ['Inositol-3-phosphate', 'Inositol-3-phosphate'], ['IL-6', 'IL-6'], ['MMP-9', 'MMP-9'], ['well-known', null], ['A549', 'A549']]) {
+      ['TNF-alpha', null], ['Inositol-3-phosphate', 'Inositol-3-phosphate'], ['IL-6', 'IL-6'], ['MMP-9', 'MMP-9'], ['well-known', null], ['A549', 'A549'],
+      ['Atg5-', 'Atg5'], ['Atg5\u2212', 'Atg5'], ['TGF-\u00df1', 'TGF-\u03b21']]) {
       check('database links for "' + w + '": ' + symbol, searched(w) === symbol, String(searched(w)));
     }
     H.dictionaries = dictionaries;
 
     check('"H&E" is found with its definition', detect('Sections were stained with hematoxylin and eosin (H&E). H&E staining was read.')
       .some(p => p.abbr === 'H&E' && p.term === 'hematoxylin and eosin'));
+    check('and so is "H & E"', detect('Sections were stained with hematoxylin and eosin (H & E). H & E staining was read.')
+      .some(p => p.abbr === 'H & E' && p.term === 'hematoxylin and eosin'));
+    check('panels "(A&B)" define nothing', !detect('Cells were counted as bars (A&B). Values are shown as boxes (A & B). A&B rose. A&B fell.')
+      .some(p => p.abbr.includes('&')));
+    check('ignoring "SD" leaves "SDS" alone', detect('Sodium dodecyl sulfate (SDS) was added. SDS was removed.', { ignore: ['SD'] }).some(p => p.abbr === 'SDS'));
     check('"U&U" in a formula or a name is not', !detect('The value a&b was read. Smith&Jones wrote it (Smith&Jones).').length);
     const bp = detect('We placed a 7-base pair (bp) stem. The bp count rose. PDK1 bound. Abbreviations: PDK1 = = pyruvate dehydrogenase kinase 1; EV = extracellular vesicle.');
     check('an amount before a unit is not part of its meaning', (bp.find(p => p.abbr === 'bp') || {}).term === 'base pair', JSON.stringify(bp));

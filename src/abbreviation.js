@@ -150,14 +150,23 @@ function singularShortForm(abbr) {
 // The signs papers and PDFs use for a hyphen: hyphen, non-breaking hyphen,
 // figure, en and em dash, minus. In a character class, after the plain one.
 var HYPHENS = '\\-\u2010\u2011\u2012\u2013\u2014\u2212';
-/** One spelling for signs that look alike: every hyphen, and the two kinds of µ. */
-function plainSigns(s) { return String(s).replace(/[\u2010-\u2014\u2212]/g, '-').replace(/\u00b5/g, '\u03bc'); }
+// What a word on the page is made of: letters and digits of any script
+// ("Müller", "β-actin", "∆G"), and what joins the parts of a short form
+// ("IL-6", "RAW264.7", "CD4/CD8"). In a character class.
+var WORD_SIGNS = '\\p{L}\\p{M}\\p{N}\u2206' + HYPHENS + '\u22c5\u00b7./';
+/** One spelling for signs that look alike: every hyphen, µ and μ, ß for β, ∆ and Δ. */
+function plainSigns(s) {
+    return fixCharacters(s).replace(/[\u2010-\u2014\u2212]/g, '-')
+        .replace(/\u00b5/g, '\u03bc').replace(/\u00df/g, '\u03b2').replace(/\u2206/g, '\u0394');
+}
 
 /** "EV" and "EVs" are one short form. */
 function sameShortForm(a, b) { return (singularShortForm(a) || a) === (singularShortForm(b) || b); }
 function pluralShortForms(abbr) {
-    if (!abbr || singularShortForm(abbr)) return [];
-    return [abbr + 's', abbr + 'S'];
+    if (!abbr || singularShortForm(abbr) || abbr.endsWith('s')) return [];
+    // All in capitals ("LNPS", in a heading) only from three letters on: SDS
+    // is not the plural of SD, nor EMS that of EM.
+    return abbr.length > 2 ? [abbr + 's', abbr + 'S'] : [abbr + 's'];
 }
 
 /**
@@ -170,8 +179,9 @@ function pluralShortForms(abbr) {
  */
 function looksLikeShortForm(sf, inList) {
     if (!sf || sf.length < 2 || sf.length > 20) return false;
-    // An ampersand joins capitals ("H&E", "R&D"); the rest is not a short form.
-    if (/[=<>±×≈~@#$%&*{}|\\+]/.test(sf) && !/^\p{Lu}{1,3}&\p{Lu}{1,3}$/u.test(sf)) return false;
+    // An ampersand joins capitals ("H&E", "R & D"); the rest is not a short form.
+    if (/^\p{Lu}{1,3}(?:&| & )\p{Lu}{1,3}$/u.test(sf)) return true;
+    if (/[=<>±×≈~@#$%&*{}|\\+]/.test(sf)) return false;
     if (!/^[\p{L}\p{N}]/u.test(sf) || !/[\p{L}\p{N}]$/u.test(sf)) return false;
     const tokens = sf.split(' ');
     // "Pol II", "Chr III", "GSDM D" - never a phrase or a version ("Dfam 2.0").
@@ -1130,6 +1140,8 @@ function detectAbbreviations(text, dicts) {
         }
         const term = withoutLead(judgeCandidate(sf, lfText, mode, kind, known));
         if (!term || term.length > 160 || !/\p{L}{3}/u.test(term)) return;
+        // "shown as bars (A&B)": the ampersand has to stand for an "and".
+        if (sf.includes('&') && !/&|\band\b/i.test(term)) return;
         if (kind === 'key' && isAuthor(term)) return;
         if (term.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase() === sf.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()) return;
         const key = singularShortForm(sf) || sf;
@@ -1326,12 +1338,13 @@ function wordsAround(page, start, end, count) {
     };
 }
 
-/** The pattern of a short form as text, however its hyphens, primes and µ are written. */
+/** The pattern of a short form as text, with any of the signs that look alike in it. */
 function signPattern(shortForm) {
     return escapeRegExp(shortForm)
         .replace(/\\?[-\u2010-\u2014\u2212]/g, '[' + HYPHENS + ']')
         .replace(/['\u2019\u2032`]/g, "['\u2019\u2032`]")
-        .replace(/[\u00b5\u03bc]/g, '[\u00b5\u03bc]');
+        .replace(/[\u00b5\u03bc]/g, '[\u00b5\u03bc]').replace(/[\u00df\u03b2]/g, '[\u00df\u03b2]')
+        .replace(/[\u2206\u0394]/g, '[\u2206\u0394]').replace(/\s*&\s*/g, '\\s*&\\s*');
 }
 
 /**
@@ -3310,10 +3323,7 @@ var AbbreviationHelper = {
             // Papers define one number and use both: "extracellular vesicles
             // (EVs)" then "EV", or "extracellular vesicle (EV)" then "EVs".
             addVariant(singularShortForm(e.abbr), e);
-            if (!e.abbr.endsWith('s')) {
-                addVariant(e.abbr + 's', e);
-                addVariant(e.abbr + 'S', e);
-            }
+            for (const plural of pluralShortForms(e.abbr)) addVariant(plural, e);
         }
         return map;
     },
@@ -3324,9 +3334,9 @@ var AbbreviationHelper = {
      * pattern that finds it in the text (see _wordAtPoint).
      */
     _findSignedForms(map) {
-        const forms = [];
+        const forms = [], inOneWord = new RegExp('^[' + WORD_SIGNS + ']+$', 'u');
         for (const key of map.keys()) {
-            if (/^[\p{L}\p{M}\p{N}\-‐‑‒–—−⋅·.\/]+$/u.test(key)) continue;
+            if (inOneWord.test(key)) continue;
             const pattern = signPattern(key).replace(/\s+/g, '\\s+');
             forms.push({ key, re: new RegExp('(?<![\\p{L}\\p{N}])' + pattern + '(?![\\p{L}\\p{N}])', 'gu') });
         }
@@ -4025,7 +4035,7 @@ var AbbreviationHelper = {
         let token = String(word || '').trim()
             .replace(/^[\s\(\[\{<"'“‘]+/, '')
             .replace(/[\s\)\]\}>"'”’.,;:]+$/, '');
-        token = plainSigns(token);
+        token = plainSigns(token).replace(/^-+|-+$/g, '');         // the "Atg5-" of "Atg5-/-"
         if (!token) return '';
 
         // Remove common biomedical prose affixes only for lookup.  This means
@@ -4050,7 +4060,7 @@ var AbbreviationHelper = {
 
     _isPlausibleDatabaseLookupToken(token) {
         if (!token) return false;
-        const normalized = String(token).trim().replace(/[‑–—]/g, '-');
+        const normalized = plainSigns(token).trim();
         const compact = normalized.replace(/[-_.]/g, '');
         if (compact.length < 3 || compact.length > 32) return false;
 
@@ -4109,7 +4119,7 @@ var AbbreviationHelper = {
     _lookupHover(word) {
         const whole = this._lookupWhole(word);
         if (whole) return whole;
-        const [part] = this._knownParts(this._trimToken(word));
+        const part = this._partsOf(this._trimToken(word)).find(p => p.entry);
         return part ? Object.assign({ part: part.text }, part.entry) : null;
     },
 
@@ -4150,22 +4160,34 @@ var AbbreviationHelper = {
     // of cell lines, and "US-based" is not about ultrasound.
     NOT_COMPOUNDS: /^(?:ab-initio$|us-(?:based|made|fda)\b|mda-mb\b)/i,
 
-    // Well-known names that begin with two letters a paper may define as
-    // something else: PD-1 is not about Parkinson's disease, CT-26 not about
-    // tomography, ER-α not about the endoplasmic reticulum.
-    OTHER_NAMES: new Set(('PD-1 PD-2 PD-L1 PD-L2 AP-1 AP-2 AP-3 SP-1 NF-1 NF-2 NF-Y NF-κB ER-α ER-β ER-alpha ER-beta AR-V7 '
-        + 'IP-3 IP-10 NT-3 NT-4 CB-1 CB-2 ET-1 AT-1 AT-2 HO-1 GM-1 GM-3 PA-1 PI-3K PI-3 PI-103 DC-SIGN CA-125 CA-19 '
-        + 'CK-1 CK-2 CD-1 LC-3 LL-37 MT-1 MT-2 TS-1 IC-50 EC-50 LD-50 ED-50 CT-26 PC-3 PC-9 PC-12 HT-22 HT-29 HT-1080 '
-        + 'MC-38 BV-2 BT-20 BT-474 BT-549 ES-2 RT-4 LN-18 LN-229 SK-BR SK-MEL SK-OV SK-N SH-SY5Y HL-60 EL-4 GL-261 '
-        + 'TC-1 KG-1 MV-4 SW-480 SW-620 DU-145 MS-275 PS-341 5-HT 2-DG 3-MA').split(' ')),
+    // Well-known names whose first part a paper may define as something else:
+    // PD-1 is not about Parkinson's disease, CT-26 not about tomography, MMP-9
+    // not about a membrane potential. Each with what a meaning of that part
+    // says when it is the name's own (ER, estrogen receptor, in ER-α), or ''
+    // when there is none, as for cell lines. "#" is any number.
+    OTHER_NAMES: new Map([
+        ['programmed', 'PD-1 PD-2 PD-L1 PD-L2'], ['activator|adapt', 'AP-1 AP-2 AP-3'], ['specificity', 'SP-1 SP-3'],
+        ['nuclear factor', 'NF-κB NF-kB NF-Y'], ['nuclear factor|neurofibrom', 'NF-1 NF-2'],
+        ['estrogen', 'ER-α ER-β ER-alpha ER-beta'], ['androgen', 'AR-V7'], ['inositol', 'IP-3 PI-3 PI-3K PI-103 IRE-1'],
+        ['inducible protein', 'IP-10'], ['interleukin', 'IL-#'], ['cluster', 'CD-#'], ['neurotrophin', 'NT-3 NT-4'],
+        ['cannabinoid', 'CB-1 CB-2'], ['endothelin', 'ET-1'], ['angiotensin', 'AT-1 AT-2'],
+        ['oxygenase', 'HO-1 HO-2 COX-1 COX-2'], ['metallop', 'MMP-#'], ['metalloth', 'MT-1 MT-2'], ['glucagon', 'GLP-1 GLP-2'],
+        ['ganglioside', 'GM-1 GM-3'], ['colony', 'GM-CSF G-CSF M-CSF'], ['dendritic', 'DC-SIGN'], ['monocyte', 'MCP-1'],
+        ['casein|creatine', 'CK-1 CK-2'], ['light chain', 'LC-3'], ['breakpoint', 'BCR-ABL BCR-ABL1'],
+        ['immunoglobulin', 'TIM-3'], ['concentration|dose', 'IC-50 EC-50 LD-50 ED-50'],
+        ['hydroxytrypt', '5-HT'], ['deoxy', '2-DG'], ['methyladenine', '3-MA'], ['principal', 'PC-3 PC-9 PC-12'],
+        ['', 'CT-26 HT-22 HT-29 HT-1080 MC-38 BV-2 BT-20 BT-474 BT-549 ES-2 RT-4 LN-18 LN-229 SK-BR SK-MEL SK-OV SK-N '
+            + 'SH-SY5Y HL-60 EL-4 GL-261 TC-1 KG-1 MV-4 SW-480 SW-620 DU-145 HCT-15 HCT-116 CA-125 CA-19 LL-37 PA-1 TS-1 '
+            + 'MS-275 PS-341']
+    ].flatMap(([own, names]) => names.split(' ').map(name => [name, own]))),
 
     /**
      * Is a short form inside a compound (pieces i to j of the word) really
      * part of another name? Yes for OTHER_NAMES and for a longer form the
-     * glossary knows by another meaning (RT-PCR, where RT is room temperature;
-     * IL-6 agrees with IL). Two letters tied to a long number are a catalogue
-     * or cell-line name (SB-431542), and tied to a short one or to a single
-     * letter they count only where the paper itself defines them ("NP-1").
+     * glossary knows by another meaning (RT-PCR, where RT is room temperature).
+     * Two letters tied to a long number are a catalogue or cell-line name
+     * (SB-431542), and tied to a short one or to a single letter they count
+     * only where the paper itself defines them ("NP-1").
      */
     _isOtherName(word, pieces, i, j, entry) {
         const at = k => pieces[k] ? pieces[k][0] : '';
@@ -4174,44 +4196,75 @@ var AbbreviationHelper = {
         const joined = (a, b) => at(a) && at(b) && !/[/⋅·.]/.test(word.slice(end(a), pieces[a + 1].index)
             + word.slice(end(b - 1), pieces[b].index)) ? plainSigns(word.slice(pieces[a].index, end(b))) : '';
         const longer = [joined(i, j + 1), joined(i - 1, j)];
-        if (longer.some(name => this.OTHER_NAMES.has(name))) return true;
+        const meaning = this._splitNote(entry.term).meaning.toLowerCase();
+
+        const own = longer.map(name => this.OTHER_NAMES.get(name) ?? this.OTHER_NAMES.get(name.replace(/-\d+\p{L}*$/u, '-#')))
+            .find(o => o !== undefined);
+        if (own !== undefined) return !own || !new RegExp(own).test(meaning);
 
         const glossary = (this.dictionaries && this.dictionaries.commonKnownDefs) || {};
         const known = longer.map(name => name && glossary[name]).find(Boolean);
         if (known) {
-            const meaning = this._splitNote(entry.term).meaning.toLowerCase().replace(/s$/, '');
-            return ![].concat(known).some(o => String(o.term || o).toLowerCase().includes(meaning));
+            // It agrees when it starts out the same (interleukins, interleukin
+            // 6) or spells the short form itself (RNA, RNA sequencing).
+            const first = (/^\p{L}{4,}/u.exec(meaning) || [''])[0].replace(/s$/, '');
+            return ![].concat(known).some(o => {
+                const term = String(o.term || o);
+                return (first && term.toLowerCase().includes(first)) || term.split(/[\s-]/).includes(entry.abbr);
+            });
         }
-        if (!/^\p{Lu}\p{L}$/u.test(word.slice(pieces[i].index, end(j))) || /^(?:UV|IL)$/.test(entry.abbr)) return false;
+        if (!/^\p{Lu}\p{L}$/u.test(word.slice(pieces[i].index, end(j))) || entry.abbr === 'UV') return false;
         const codes = longer.map((name, after) => name && at(after ? i - 1 : j + 1));
         return codes.some(c => /^\d{3,}/.test(c)
             || (!/^(?:defined|user)$/.test(entry.certainty) && /^(?:\p{L}|\d+\p{L}{0,2}|alpha|beta|gamma|delta)$/iu.test(c)));
     },
 
     /**
-     * The short forms with a meaning inside a compound word, from left to
-     * right, each { text, start, end, entry }: PDAC in "PDAC-looking", EGFR
-     * and TKI in "EGFR-TKI". Where several begin, the longest counts
-     * ("SARS-CoV-2" rather than SARS). Parts are what stands between hyphens,
-     * slashes and dots. A web address is not a compound.
+     * The names inside a compound word, from left to right, each { text,
+     * start, end, entry }: PDAC in "PDAC-looking", EGFR and TKI in "EGFR-TKI".
+     * Where several short forms begin, the longest counts ("SARS-CoV-2" rather
+     * than SARS). Names without a meaning (`entry` null: MeCP2 in "KRAB-MeCP2")
+     * are listed too, so that they are not explained by their neighbour. Empty
+     * when nothing in the word has a meaning, and for a web address.
      */
-    _knownParts(word) {
+    _partsOf(word) {
         const map = this.activeHoverMap;
         if (!word || !map || !map.size || word.length > 100 || word.includes('//')
             || this.NOT_COMPOUNDS.test(plainSigns(word))) return [];
         const pieces = [...word.matchAll(new RegExp('[^' + HYPHENS + '⋅·./]+', 'gu'))];
+        if (pieces.length < 2) return [];
+        const run = (i, j, entry) => {
+            const start = pieces[i].index, end = pieces[j].index + pieces[j][0].length;
+            return { text: word.slice(start, end), start, end, entry };
+        };
+        const meaningOf = (i, j) => {
+            const entry = this._entryFor(run(i, j).text);
+            return entry && !this._isOtherName(word, pieces, i, j, entry) ? entry : null;
+        };
         const parts = [];
-        for (let i = 0; pieces.length > 1 && i < pieces.length; i++) {
-            for (let j = pieces.length - 1; j >= i; j--) {
-                const start = pieces[i].index, end = pieces[j].index + pieces[j][0].length;
-                const entry = this._entryFor(word.slice(start, end));
-                if (!entry || this._isOtherName(word, pieces, i, j, entry)) continue;
-                parts.push({ text: word.slice(start, end), start, end, entry });
+        // HLA-DRB1 and MT-ND5 are one name.
+        const oneName = /^(?:HLA|MT|H2)-/.test(plainSigns(word));
+        for (let i = 0; i < pieces.length; i++) {
+            let j = pieces.length - 1, entry = null;
+            while (j >= i && !(entry = meaningOf(i, j))) j--;
+            if (entry) {
+                parts.push(run(i, j, entry));
                 i = j;
-                break;
+            } else if (this._entryFor(pieces[i][0])) {
+                // The PD of PD-1: neither PD nor a neighbour explains it.
+                if (i + 1 < pieces.length && !meaningOf(i + 1, i + 1)) parts.push(run(i, ++i, null));
+            } else if (!oneName && this._isNamePiece(pieces[i][0])) {
+                parts.push(run(i, i, null));
             }
         }
-        return parts;
+        return parts.some(p => p.entry) ? parts : [];
+    },
+
+    /** Is a piece of a compound a name (KRAS, MeCP2, tRFP), not a word, a number or a mutation (T790M)? */
+    _isNamePiece(piece) {
+        return piece.length > 2 && /^\p{L}/u.test(piece) && !ROMAN_NUMERAL.test(piece)
+            && /\p{Lu}.*[\p{Lu}\d]|\d.*\p{Lu}/u.test(piece)
+            && !/^\p{Lu}{6,}$|^\p{Lu}\d+\p{Lu}$/u.test(piece) && !/^(?:alpha|beta|gamma|delta|kappa)\d*$/i.test(piece);
     },
 
     /**
@@ -4236,17 +4289,15 @@ var AbbreviationHelper = {
     },
 
     /**
-     * The word under (x, y) in a reader page, or ''. Short forms joined by a
-     * slash ("CD4/CD8") or a hyphen ("EGFR-TKI") give the one under the
-     * pointer, unless the whole word means something itself ("LC-MS/MS").
-     * Short forms with a space or a sign ("Pol II") are read as one. Where the
-     * word is drawn is left in _wordBox, for placing its tooltip.
+     * The word under (x, y) in a reader page, or ''. Of several names in one
+     * word ("CD4/CD8", "EGFR-TKI") it is the one under the pointer, unless the
+     * whole word means something itself ("LC-MS/MS"). Short forms with a space
+     * or a sign ("Pol II") are read as one. Where the word is drawn is left in
+     * _wordBox, for placing its tooltip.
      */
     _wordAtPoint(doc, x, y) {
         this._wordBox = null;
-        // Letters and digits of any script ("Müller", "protéine", "β-actin"),
-        // and what joins the parts of a short form ("IL-6", "RAW264.7", "CD4/CD8").
-        const WORD_CHAR = /[\p{L}\p{M}\p{N}\-‐‑‒–—−⋅·.\/]/u;
+        const WORD_CHAR = new RegExp('[' + WORD_SIGNS + ']', 'u');
         const WORDS = new RegExp(WORD_CHAR.source + '+', 'gu');
 
         // Is (x, y) on the rendered text from start to end? Text layers can
@@ -4275,10 +4326,20 @@ var AbbreviationHelper = {
             const at = Math.min(Math.max(offset, start), end);
             // Narrow the word to a stretch of it, and its place with it.
             const take = (from, to) => {
-                const box = isUnder(node, from, to);
-                if (box) this._wordBox = box;
+                if (from >= to) return;
+                this._wordBox = isUnder(node, from, to) || this._boxOf(doc, node, from, to) || this._wordBox;
                 start = from;
                 end = to;
+            };
+            // Narrow it to what stands between two of these signs.
+            const between = (signs) => {
+                let from = start, to = end;
+                for (const m of text.slice(start, end).matchAll(signs)) {
+                    const i = start + m.index;
+                    if (i >= at) { to = i; break; }
+                    from = i + 1;
+                }
+                take(from, to);
             };
 
             // "Pol II", "3'UTR": the pointer may be on either piece, or on the
@@ -4291,7 +4352,7 @@ var AbbreviationHelper = {
                     const on = offset >= m.index && offset <= to;
                     if (!on && (to <= start || this._lookupHover(text.slice(start, end)))) continue;
                     if (!isUnder(node, Math.min(start, m.index), Math.max(end, to))) continue;
-                    this._wordBox = this._boxOf(doc, node, m.index, to);
+                    this._wordBox = isUnder(node, m.index, to) || this._boxOf(doc, node, m.index, to);
                     return key;
                 }
             }
@@ -4299,23 +4360,28 @@ var AbbreviationHelper = {
             const box = start < end ? isUnder(node, start, end) : null;
             if (!box) return '';
             this._wordBox = box;
-            const word = text.slice(start, end);
-            if (word.includes('/') && !word.includes('//') && !explained(word)) {
-                const from = at > start ? text.lastIndexOf('/', at - 1) + 1 : start;
-                const to = text.indexOf('/', at);
-                const left = Math.max(from, start), right = to < 0 ? end : Math.min(to, end);
-                if (left < right) take(left, right);
+            // Some signs put words side by side rather than make one of them:
+            // a slash, a dash between clauses ("EVs—which"), and a minus that
+            // says negative ("CD45−CD31", "Atg5−/−").
+            const now = () => text.slice(start, end);
+            if (now().includes('//')) return now();
+            if (now().includes('/') && !explained(now())) between(/\//g);
+            if (!this._entryFor(this._trimToken(now()))) between(/—/g);
+            if (!this._lookupWhole(now())) between(/−(?=\p{Lu}|$)/gu);
+            if (this._lookupWhole(now())) return now();
+
+            // A full stop does so too, unless it is inside a name ("Arg3.1").
+            let parts = this._partsOf(now());
+            if (parts.length && now().includes('.') && !parts.some(p => p.text.includes('.'))) {
+                between(/\./g);
+                parts = this._lookupWhole(now()) ? [] : this._partsOf(now());
             }
-            const segment = text.slice(start, end);
-            const parts = this._lookupWhole(segment) ? [] : this._knownParts(segment);
             if (parts.length > 1) {
                 const off = p => Math.max(start + p.start - at, at - (start + p.end), 0);
                 const near = parts.reduce((best, p) => off(p) < off(best) ? p : best);
-                const from = start + near.start;
-                this._wordBox = this._boxOf(doc, node, from, from + near.text.length);
-                return near.text;
+                take(start + near.start, start + near.end);
             }
-            return segment;
+            return now();
         };
 
         // The caret position under the pointer: the usual case.
