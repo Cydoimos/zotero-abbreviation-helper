@@ -55,7 +55,8 @@ meaning is:
 | Defined in this paper                                         | The paper defines it, and the abbreviation's letters match the words                                                                                |
 | Probable meaning: the words before the bracketed abbreviation | The paper introduces the abbreviation in brackets, but the letters don't match the words before it ("a cytoprotective transcription factor (ATF4)") |
 | From X other papers in your library                           | The paper doesn't define it; your other papers do                                                                                                   |
-| Common term; not explicitly defined in this paper             | The paper doesn't define it; the built-in glossary does                                                                                             |
+| Common term; not explicitly defined in this paper             | The paper doesn't define it; the plugin's own short list of common abbreviations does                                                               |
+| Usual meaning in PubMed; not defined in this paper            | The paper doesn't define it; most papers in PubMed that use it, in fields like this paper's, mean this                                              |
 | Your own definition                                           | You defined it in Settings                                                                                                                          |
 
 **Say where each meaning comes from** in the settings (on by default) turns this line on
@@ -223,23 +224,37 @@ marked as such in the tooltip:
 3. **The curated glossary** of well-known abbreviations. Entries whose meaning depends
    on the field (EM, NTA, MHC, ER, TCA) appear only when words from their field occur in
    the paper; there, your other papers decide which of the glossary's meanings applies.
+4. **The PubMed glossary**: 22,000 abbreviations with the meanings papers in PubMed give
+   them, how often each is used, and in which fields. Many have several: RT is mostly
+   radiotherapy, but in chemistry room temperature. The abbreviations a paper does define
+   show which fields it belongs to, and a meaning is shown only if that leaves little
+   doubt. For an abbreviation used only once, it has to leave almost none.
 
-A definition the paper gives always wins. A meaning from your library or a field-dependent
-glossary entry never appears where the paper defines the abbreviation itself, even in
-words the detector cannot read, unless the paper also writes that meaning out.
+A definition the paper gives always wins. A meaning from your library, a field-dependent
+glossary entry or the PubMed glossary never appears where the paper defines the
+abbreviation itself, even in words the detector cannot read, unless the paper also writes
+that meaning out.
 
 Everything runs locally. No network requests are made except when you click a database
 link.
 
-### Dictionary provenance
+### Where the glossaries come from
 
-The bundled dictionary in `data/abbreviations.json` was written by hand for this
-project. It is not extracted from, derived from, or a copy of any external
-abbreviation database, and carries no third-party licence obligations. It holds
-common scientific abbreviations (DNA, PCR, ELISA and similar). Each is marked as
-unambiguous across fields or as field-dependent, with the words that identify its
-field. A small set of other terms is used only to normalise definitions a paper
-already provides.
+The curated glossary, `data/abbreviations.json`, was written by hand for this
+project. It holds about 250 common scientific abbreviations (DNA, PCR, ELISA and
+similar), each marked as unambiguous across fields or as field-dependent, with the
+words that identify its field. A small set of other terms is used only to normalise
+definitions a paper already provides.
+
+The PubMed glossary, `data/glossary.json`, is made from
+[Allie](http://allie.dbcls.jp/), which lists the abbreviations defined in all PubMed
+abstracts: *From Allie (http://allie.dbcls.jp/), a database developed by Integrated
+Database Project, MEXT, Japan.* It is used under
+[CC BY 2.1 JP](https://creativecommons.org/licenses/by/2.1/jp/), and derives from
+MEDLINE/PubMed, a database of the U.S. National Library of Medicine. It was changed: it
+keeps the abbreviations defined in 100 papers or more, counts different wordings of one
+meaning together, and groups the research fields. How to rebuild it is in
+`eval/glossary/README.md`.
 
 The detection method extends the published Schwartz–Hearst algorithm, cited
 above; the implementation here is original.
@@ -252,25 +267,27 @@ Measured with the benchmark in `eval/benchmark/`, which has its own labelling ru
 
 | | dev (36 papers) | test (39 papers) |
 |---|---|---|
-| Defined abbreviations found | 90.7 % | 88.6 % (84.5–92.4) |
-| Meaning correct, when found | 95.8 % | 96.3 % (94.2–97.9) |
-| Undefined ones found through the glossary | 91.6 % | 53.5 % (39.4–67.1) |
-| Outputs that are right (precision) | 99.8 % | 94.1 % (90.4–96.9) |
+| Defined abbreviations found | 91.9 % | 91.1 % (87.2–94.6) |
+| Meaning correct, when found | 95.6 % | 95.9 % (93.8–97.6) |
+| Undefined ones found through the glossaries | 95.1 % | 76.5 % (66.9–84.5) |
+| Outputs that are right (precision) | 99.1 % | 94.2 % (91.4–96.5) |
 
-The ranges are 95 % intervals from resampling papers. Version 2.1.0 scored 82.6 %, 95.0 %,
-42.9 % and 98.7 % on the test set. The dev figures flatter this version: the glossary
-additions were chosen from dev misses, and the dev labels were checked against this
-detector's output. The test labels were checked against 2.1.0's output instead, which
-flatters 2.1.0's precision there.
+The ranges are 95 % intervals from resampling papers. On the test set, version 2.2.0
+scored 88.6 %, 96.3 %, 53.5 % and 94.1 %. The dev figures flatter this version: the
+curated glossary was extended from dev misses, and the dev labels were checked against
+this detector's output.
 
-These figures leave out definitions from other papers, which need a library. Simulated
-by giving each test paper the definitions found in the other 38, they raise the
-undefined abbreviations found from 53.5 % to 60.0 %, with 95.1 % of those meanings
-correct, at a cost of 0.3 points of precision.
+The PubMed glossary gives 255 meanings in the test papers, many of them for gene names
+and for abbreviations used once, which the table leaves out. Read one by one, 247 of them
+(97 %) are right.
+
+These figures leave out definitions from other papers, which need a library.
 
 Known limitations: long forms that do not contain the short form's letters in order
 ("dissociation constant (KD)", "NRF2 (NFE2L2)"), names in other languages ("Zentrum für
-Molekulare Biologie (ZMBH)"), and abbreviations missing from the glossary. Definitions
+Molekulare Biologie (ZMBH)"), and undefined abbreviations with several meanings, none of
+them clearly the likeliest. The PubMed glossary knows the life sciences and medicine best,
+and physics or computer science much less. Definitions
 that only describe ("a cytoprotective transcription factor (ATF4)") are offered as
 probable meanings only. The ignore list deals with wrong ones case by case.
 
@@ -308,6 +325,7 @@ node test/test-review.js     # singular/plural entries, hovered words, the libra
 node test/test-lifecycle.js  # startup and shutdown through bootstrap.js
 node test/test-upgrade.js    # updating from 2.1.0: settings and abbreviations file carry over
 node test/test-uses.js       # where a word is used: finding uses, the held key, the list and the jump
+node test/test-glossary.js   # the PubMed glossary: the file, choosing a meaning, what counts as a use
 
 node eval/benchmark/score.js dev <dir>   # accuracy on the benchmark (needs the texts)
 node eval/benchmark/intervals.js dev <dir>   # 95 % intervals, and old-vs-new differences
@@ -362,7 +380,7 @@ Two things that are easy to get wrong when building the `.xpi`:
   zip -X -9 abbreviation-helper-<version>.xpi \
       manifest.json install.rdf bootstrap.js abbreviation.js prefs.js \
       settings.xhtml settings.js settings.css \
-      icon32.png icon48.png icon96.png data/abbreviations.json
+      icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json
 ```
 
 `update.json` in the repo root is what `update_url` points at; bump the version
@@ -377,4 +395,5 @@ match.
 
 ## Licence
 
-MIT — see `LICENSE`.
+MIT — see `LICENSE`. The data in `src/data/glossary.json` comes from Allie, under CC BY 2.1 JP
+(see [Where the glossaries come from](#where-the-glossaries-come-from)).

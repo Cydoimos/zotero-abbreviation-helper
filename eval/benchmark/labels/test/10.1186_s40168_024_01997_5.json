@@ -330,6 +330,10 @@
   "FDR-corrected",
   "DE",
   "USA",
-  "JA"
+  "JA",
+  "LC-MS",
+  "qPCR",
+  "ANOVA",
+  "GLP-1"
  ]
 }

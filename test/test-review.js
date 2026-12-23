@@ -124,7 +124,7 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
   {
     const D = (abbr, term, certainty) => ({ abbr, term, certainty: certainty || 'defined' });
     const dictionaries = H.dictionaries;
-    H.dictionaries = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
+    H.dictionaries = Object.assign({ pubmed: JSON.parse(fs.readFileSync(SRC_DIR + '/data/glossary.json', 'utf8')) }, bundled);
     H._setActiveHoverPairs(1, [D('PDAC', 'pancreatic ductal adenocarcinoma'), D('PD', "Parkinson's disease"),
       D('CT', 'computed tomography'), D('ER', 'endoplasmic reticulum'), D('RT', 'room temperature'), D('NP', 'nanoparticle'),
       D('EGFR', 'epidermal growth factor receptor'), D('TKI', 'tyrosine kinase inhibitor'), D('IL', 'interleukin'),

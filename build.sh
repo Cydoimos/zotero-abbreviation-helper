@@ -23,7 +23,7 @@ SRC="src"
 # precisely so they do not collide with it.
 FILES=(manifest.json install.rdf bootstrap.js abbreviation.js prefs.js
        settings.xhtml settings.js settings.css
-       icon32.png icon48.png icon96.png data/abbreviations.json)
+       icon32.png icon48.png icon96.png data/abbreviations.json data/glossary.json)
 
 VERSION=$(node -p "require('./$SRC/manifest.json').version")
 OUT="abbreviation-helper-${VERSION}.xpi"
@@ -42,7 +42,7 @@ console.log('manifest OK  ' + z.id + '  ' + m.version + '  Zotero ' + z.strict_m
 "
 node --check "$SRC/abbreviation.js"
 node --check "$SRC/bootstrap.js"
-node -e "JSON.parse(require('fs').readFileSync('$SRC/data/abbreviations.json','utf8'))"
+node -e "for (const f of ['abbreviations', 'glossary']) JSON.parse(require('fs').readFileSync('$SRC/data/' + f + '.json', 'utf8'))"
 python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('$SRC/install.rdf')"
 
 for f in "${FILES[@]}"; do
@@ -74,7 +74,7 @@ echo "  \"update_hash\": \"sha256:$HASH\""
 # ---- optional verification --------------------------------------------------
 if [ "${1:-}" = "--check" ]; then
   echo
-  for t in test-runaway test-peptides test-prefs test-hover test-userdict test-features test-menu test-settings test-fixes test-certainty test-review test-lifecycle test-upgrade test-uses; do
+  for t in test-runaway test-peptides test-prefs test-hover test-userdict test-features test-menu test-settings test-fixes test-certainty test-review test-lifecycle test-upgrade test-uses test-glossary; do
     printf '  %-16s ' "$t"
     node "test/$t.js" >/dev/null 2>&1 && echo PASS || { echo FAIL; exit 1; }
   done

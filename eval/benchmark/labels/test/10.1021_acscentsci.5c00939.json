@@ -337,6 +337,10 @@
   "nM",
   "3SA",
   "6SA",
-  "STEMCELL"
+  "STEMCELL",
+  "IHC",
+  "PD-L1",
+  "IL-17",
+  "SDSPAGE"
  ]
 }

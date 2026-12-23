@@ -6,6 +6,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [2.3.0] — unreleased
 
 ### Added
+- **Many more abbreviations a paper never defines** get a meaning: a new
+  glossary of 22,000, made from the abbreviations in all PubMed abstracts
+  ([Allie](http://allie.dbcls.jp/)), joins the short one written by hand.
+  Where an abbreviation has several meanings, the plugin goes by the fields the
+  paper is about, and shows none if that leaves doubt. The tooltip says
+  "Usual meaning in PubMed". In the papers kept aside for testing, it now
+  explains 77 % of the undefined abbreviations instead of 54 %.
 - **Correct or ignore an abbreviation with a right-click** in the reader.
   **Edit “…”…** changes the meaning, in every paper; edit it again and leave
   it empty to go back to the meaning found for each paper. **Ignore “…”** stops
@@ -28,6 +35,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   links now search for JNK.
 
 ### Fixed
+- Lab shorthand that means something else in medicine (TBE, PFA, CTP, TAE and
+  nine others) is only explained that way in papers that speak of lab work.
 - **Abbreviations inside compounds are explained**: "PDAC-looking",
   "pre-PDAC", "dCas9-KRAB". The tooltip names the abbreviation it explains,
   and in "EGFR-TKI" it is the one under the pointer. Names such as "PD-1" or

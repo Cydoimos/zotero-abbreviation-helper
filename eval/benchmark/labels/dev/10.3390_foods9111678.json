@@ -274,6 +274,8 @@
   "PEER",
   "REVIEW",
   "STD",
-  "NCED1"
+  "NCED1",
+  "PBS",
+  "ANOVA"
  ]
 }

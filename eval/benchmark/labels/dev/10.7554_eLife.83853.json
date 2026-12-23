@@ -412,6 +412,18 @@
   "ROI",
   "siRNA",
   "RT-PCR",
-  "SDS-PAGE"
+  "SDS-PAGE",
+  "CRISPR-Cas9",
+  "AGO1",
+  "lncRNA",
+  "RNase",
+  "smFISH",
+  "GEO",
+  "crRNA",
+  "IPTG",
+  "PAGE",
+  "TRITC",
+  "IgM",
+  "DAPI"
  ]
 }

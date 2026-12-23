@@ -1,5 +1,5 @@
 {
-  "_comment": "Abbreviation Helper configuration. The copy in your Zotero data directory (abbreviation-helper/abbreviations.json) is yours to edit; entries there win over these defaults. Sections: userDefs = your own abbreviation -> meaning entries, always shown even if the paper defines the term differently. ignore = abbreviations to never display. databases = lookup links ({q} = symbol without hyphens, IL6; {raw} = with them, IL-6); if your file defines a non-empty databases list it replaces this one entirely. staticDefs and commonKnownDefs are the curated defaults: staticDefs only normalises definitions a paper already provides, commonKnownDefs is a fallback glossary for well-known abbreviations a paper uses without defining (ambiguity medium/high entries additionally require one of their context words to appear in the document).",
+  "_comment": "Abbreviation Helper configuration. The copy in your Zotero data directory (abbreviation-helper/abbreviations.json) is yours to edit; entries there win over these defaults. Sections: userDefs = your own abbreviation -> meaning entries, always shown even if the paper defines the term differently. ignore = abbreviations to never display. databases = lookup links ({q} = symbol without hyphens, IL6; {raw} = with them, IL-6); if your file defines a non-empty databases list it replaces this one entirely. staticDefs and commonKnownDefs are the curated defaults: staticDefs only normalises definitions a paper already provides, commonKnownDefs is a fallback glossary for well-known abbreviations a paper uses without defining, asked before the large one drawn from PubMed in glossary.json (ambiguity medium/high entries additionally require one of their context words to appear in the document).",
   "userDefs": {},
   "ignore": [],
   "databases": [
@@ -393,7 +393,13 @@
     "RFP": [
       {
         "term": "red fluorescent protein",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "fluorescen",
+          "gfp",
+          "mcherry",
+          "flow cytometry"
+        ]
       }
     ],
     "YFP": [
@@ -405,7 +411,13 @@
     "CFP": [
       {
         "term": "cyan fluorescent protein",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "fluorescen",
+          "gfp",
+          "mcherry",
+          "flow cytometry"
+        ]
       }
     ],
     "ECM": [
@@ -992,7 +1004,15 @@
     "TBS": [
       {
         "term": "Tris-buffered saline",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "tris-buffered",
+          "tween",
+          "blot",
+          "blocked",
+          "blocking",
+          "washed"
+        ]
       }
     ],
     "PBST": [
@@ -1010,13 +1030,30 @@
     "BSA": [
       {
         "term": "bovine serum albumin",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "albumin",
+          "incubat",
+          "blocking",
+          "buffer"
+        ]
       }
     ],
     "FBS": [
       {
         "term": "fetal bovine serum",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "penicillin",
+          "streptomycin",
+          "dmem",
+          "rpmi",
+          "cell culture",
+          "culture medium",
+          "cultured",
+          "bovine serum",
+          "calf serum"
+        ]
       }
     ],
     "DMEM": [
@@ -1076,7 +1113,15 @@
     "PFA": [
       {
         "term": "paraformaldehyde",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "paraformaldehyde",
+          "immunofluorescen",
+          "immunostain",
+          "immunohistochem",
+          "permeabili",
+          "confocal"
+        ]
       }
     ],
     "PMSF": [
@@ -1088,7 +1133,17 @@
     "P/S": [
       {
         "term": "penicillin and streptomycin",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "penicillin",
+          "streptomycin",
+          "dmem",
+          "rpmi",
+          "cell culture",
+          "culture medium",
+          "cultured",
+          "fbs"
+        ]
       }
     ],
     "MOI": [
@@ -1171,7 +1226,13 @@
     "TRPS": [
       {
         "term": "tunable resistive pulse sensing",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "pulse sens",
+          "nanopore",
+          "vesicle",
+          "nanoparticle"
+        ]
       }
     ],
     "FC": [
@@ -1538,7 +1599,14 @@
     "CTP": [
       {
         "term": "cytidine triphosphate",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "gtp",
+          "utp",
+          "ntp",
+          "nucleotide",
+          "polymerase"
+        ]
       }
     ],
     "NAD": [
@@ -1592,7 +1660,12 @@
     "RMSF": [
       {
         "term": "root-mean-square fluctuation",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "molecular dynamics",
+          "simulation",
+          "rmsd"
+        ]
       }
     ],
     "FWHM": [
@@ -1610,13 +1683,25 @@
     "TAE": [
       {
         "term": "Tris-acetate-EDTA",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "agarose",
+          "acrylamide",
+          "electrophoresis",
+          "buffer"
+        ]
       }
     ],
     "TBE": [
       {
         "term": "Tris-borate-EDTA",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "agarose",
+          "acrylamide",
+          "electrophoresis",
+          "buffer"
+        ]
       }
     ],
     "ACN": [
@@ -1760,7 +1845,13 @@
     "BFP": [
       {
         "term": "blue fluorescent protein",
-        "ambiguity": "low"
+        "ambiguity": "medium",
+        "context": [
+          "fluorescen",
+          "gfp",
+          "mcherry",
+          "flow cytometry"
+        ]
       }
     ],
     "HDL": [

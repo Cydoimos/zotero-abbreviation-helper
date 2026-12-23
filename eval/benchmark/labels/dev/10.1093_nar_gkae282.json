@@ -376,6 +376,12 @@
   "nanoLC-MS/MS",
   "subunit Rpo2C*Q373",
   "DSIF",
-  "ORF"
+  "ORF",
+  "nanoLC",
+  "IgG",
+  "EMSA",
+  "DEPC",
+  "SEC",
+  "LC-MS"
  ]
 }

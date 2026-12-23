@@ -178,6 +178,8 @@
   "USA",
   "CA",
   "PPG-based",
-  "mm Hg"
+  "mm Hg",
+  "MIMIC",
+  "RNN"
  ]
 }

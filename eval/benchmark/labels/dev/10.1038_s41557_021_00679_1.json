@@ -299,6 +299,8 @@
   "FReT",
   "RNA-protein",
   "SHAPE-Seq",
-  "TAE"
+  "TAE",
+  "FPLC",
+  "DNase"
  ]
 }

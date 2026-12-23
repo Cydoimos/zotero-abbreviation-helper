@@ -237,6 +237,7 @@
   "subunit Rpo2C*Q373",
   "tRNA",
   "GTP",
-  "mRNA"
+  "mRNA",
+  "RNase"
  ]
 }

@@ -386,6 +386,16 @@
   "DMF",
   "ssRNA",
   "NAD",
-  "MAPK"
+  "MAPK",
+  "tRNA",
+  "CCCP",
+  "CoA",
+  "TBK1",
+  "GTPase",
+  "AIM2",
+  "MyD88",
+  "TLR",
+  "ATG7",
+  "acyl-CoA"
  ]
 }

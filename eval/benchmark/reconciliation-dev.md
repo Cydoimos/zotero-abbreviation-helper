@@ -198,3 +198,44 @@ The scorer now treats a Greek letter and its name as the same word, and ignores 
 - 10.7554/eLife.81856: FDR to ignore (a statistic the paper never spells out)
 
 The scorer also no longer counts units (bp, nt, kb, ...) as false positives, since the guidelines always ignore them; where a paper's labels list a unit, it is still scored.
+
+## The glossary drawn from PubMed (December 2026)
+
+The new glossary explains abbreviations the labels had not met: gene and
+protein names, which the rules ignore unless the paper spells them out, and
+abbreviations a paper uses only once. Each new output was read in the text.
+Those that are right went into `ignore`, not `undefined`, so that finding them
+does not raise recall.
+
+Added to `ignore`:
+
+- 10.1002/mnfr.201700403: EtOH
+- 10.1007/978-3-319-11295-4_1: NMR
+- 10.1016/j.celrep.2024.114803: SMN, GAPDH, mt-tRNA, PCBP1, SCX, HRMS, THF, TBAF, MeOH, nano-LC
+- 10.1016/j.jbc.2024.107846: DUSP1, MKP1, O-GlcNAc, GFP, GRK5, LPS, ROS, AURKA
+- 10.1038/s41467-021-24194-6: Ni-NTA
+- 10.1038/s41467-022-30235-5: RMSD, cDNA
+- 10.1038/s41557-021-00679-1: FPLC, DNase
+- 10.1038/s41563-021-01020-4: AAV
+- 10.1038/s41565-023-01321-6: cryoTEM, HEPES
+- 10.1038/s41598-026-40706-0: FITC, CT, scRNA-seq, STAT1, RBP, ALPase, MALAT1, FBS, SV40, SDS-PAGE, PVDF
+- 10.1038/s44318-025-00615-w: ATG7, SQSTM1, NCOA4, AMPK, HIF1alpha
+- 10.1073/pnas.1301676110: EXO1, ORF
+- 10.1080/15476286.2023.2237719: GFP, IPTG
+- 10.1083/jcb.202310005: tRNA, CCCP, CoA, TBK1, GTPase, AIM2, MyD88, TLR, ATG7, acyl-CoA
+- 10.1093/nar/gkae282: nanoLC, IgG, EMSA, DEPC, SEC, LC-MS
+- 10.1093/nar/gkae981: RNase
+- 10.1101/2023.12.01.569403: S6K, RNase, PVDF, IgG
+- 10.1186/s12915-026-02678-5: HEK293T
+- 10.1371/journal.pgen.1010901: DMSO, GATK
+- 10.3389/fimmu.2025.1563049: NFAT, IFNg, IL-2
+- 10.3390/biom14020176: PP1
+- 10.3390/foods9111678: PBS, ANOVA
+- 10.3390/ijms241713527: ERK1, PP5, UPR, TRAF, FOXO1, RARβ, PI4P, PKCδ, PKCε, PKCα
+- 10.64898/2025.12.01.691077: JNK, HRP, BLAST
+- 10.7554/eLife.81856: UTR, ssDNA
+- 10.7554/eLife.83853: CRISPR-Cas9, AGO1, lncRNA, RNase, smFISH, GEO, crRNA, IPTG, PAGE, TRITC, IgM, DAPI
+
+Wrong, and left counting as false positives: CR3 (complement receptor 3; the
+paper means the constant region of a guide RNA) and CTRL (control; the paper
+means the key).

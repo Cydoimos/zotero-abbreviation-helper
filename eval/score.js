@@ -26,7 +26,7 @@ function load(p) {
 }
 const dicts = require(path.join(ROOT, 'src/data/abbreviations.json'));
 const H = load(process.argv[2] || path.join(ROOT, 'src/abbreviation.js'));
-H.dictionaries = { staticDefs: dicts.staticDefs, commonKnownDefs: dicts.commonKnownDefs };
+H.dictionaries = { staticDefs: dicts.staticDefs, commonKnownDefs: dicts.commonKnownDefs, pubmed: require(path.join(ROOT, 'src/data/glossary.json')) };
 
 const gold = require('./gold-standard.json');
 
@@ -51,7 +51,7 @@ const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'for', 'in', 'on', 't
 function norm(s) {
   return String(s || '')
     .toLowerCase()
-    .replace(/\(common term.*$|\(common possible meanings.*$/, '')
+    .replace(/\(common term.*$|\(common possible meanings.*$|\(usual meaning.*$/, '')
     .replace(/[‐-―]/g, '-')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();

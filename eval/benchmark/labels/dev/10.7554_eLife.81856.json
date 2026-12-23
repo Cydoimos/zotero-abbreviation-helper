@@ -285,6 +285,8 @@
   "clone TS2/16",
   "tRNA",
   "GEO",
-  "FDR"
+  "FDR",
+  "UTR",
+  "ssDNA"
  ]
 }

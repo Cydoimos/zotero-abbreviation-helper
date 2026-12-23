@@ -47,10 +47,16 @@ function load(p) {
   vm.runInContext(c + '\n;this.__H=AbbreviationHelper;', sb);
   return sb.__H;
 }
-// The dictionary can be given too, to score an older version as it shipped.
-const dicts = JSON.parse(fs.readFileSync(args[1] || path.join(ROOT, 'src/data/abbreviations.json'), 'utf8'));
+function loadDictionaries(file) {
+  const { staticDefs, commonKnownDefs } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const glossary = path.join(path.dirname(file), 'glossary.json');
+  const pubmed = fs.existsSync(glossary) ? JSON.parse(fs.readFileSync(glossary, 'utf8')) : undefined;
+  return { staticDefs, commonKnownDefs, pubmed };
+}
+// The dictionary can be given too, to score an older version as it shipped;
+// glossary.json, which 2.3.0 added, is read from the same folder.
 const H = load(args[0] || path.join(ROOT, 'src/abbreviation.js'));
-H.dictionaries = { staticDefs: dicts.staticDefs, commonKnownDefs: dicts.commonKnownDefs };
+H.dictionaries = loadDictionaries(args[1] || path.join(ROOT, 'src/data/abbreviations.json'));
 
 // ---- labels and texts ------------------------------------------------------
 const labelDir = path.join(__dirname, 'labels', set);
@@ -103,7 +109,7 @@ function norm(s) {
     .replace(/[α-ω]/g, c => ' ' + (GREEK[c] || '') + ' ')
     .normalize('NFD').replace(/\p{M}/gu, '')
     // the plugin's notes on where a meaning comes from are not part of it
-    .replace(/\((?:common term|common possible meanings|probable|possible meanings from|from (?:another paper|\d+ other papers))[^()]*\)\s*$/, '')
+    .replace(/\((?:common term|common possible meanings|usual meaning|probable|possible meanings from|from (?:another paper|\d+ other papers))[^()]*\)\s*$/, '')
     .replace(/[‐-―]/g, '-')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();

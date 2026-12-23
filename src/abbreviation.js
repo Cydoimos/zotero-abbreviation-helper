@@ -1121,7 +1121,8 @@ function knownMeaningInText(text, meanings) {
 var NOTES = {
     probable: 'probable meaning: the words before the bracketed abbreviation',
     common: 'common term; not explicitly defined in this paper',
-    commonSeveral: 'common possible meanings; not explicitly defined in this paper'
+    commonSeveral: 'common possible meanings; not explicitly defined in this paper',
+    usual: 'usual meaning in PubMed; not defined in this paper'
 };
 
 /**
@@ -1130,13 +1131,15 @@ var NOTES = {
  * Each result says how certain it is: 'defined' (the paper defines it and
  * the letters confirm it), 'probable' (the words before the abbreviation's
  * first bracket), 'library' (defined in the user's other papers), 'common'
- * (the curated glossary) or 'user' (the user's own definition).
+ * (the curated glossary), 'usual' (the glossary drawn from PubMed) or 'user'
+ * (the user's own definition).
  *
  * @param {string} text  the extracted text of the PDF
  * @param {{staticDefs:Object, commonKnownDefs:Object, userDefs?:Object, ignore?:string[],
- *          library?:Object<string, Array<{term:string, papers:number}>>}} dicts
+ *          library?:Object<string, Array<{term:string, papers:number}>>,
+ *          pubmed?:{terms:Object<string, string>, fields:number[][]}}} dicts
  * @returns {Array<{abbr:string, term:string, source:string, certainty:string}>} source is the kind
- *   of evidence ('forward', 'list', ..., 'probable', 'library', 'common-known' or 'user').
+ *   of evidence ('forward', 'list', ..., 'probable', 'library', 'common-known', 'pubmed' or 'user').
  */
 function detectAbbreviations(text, dicts) {
     const staticDefs = dicts.staticDefs || {};
@@ -1286,7 +1289,30 @@ function detectAbbreviations(text, dicts) {
         });
     }
 
-    // 5. The user's own definitions win, for short forms the paper uses. A
+    // 5. The meaning most papers in PubMed give the short form, where the
+    //    fields this paper is about leave little doubt (see chooseMeaning).
+    if (dicts.pubmed) {
+        const { fields, terms } = dicts.pubmed;
+        const fieldsHere = fieldsOfPaper(accepted.values(), dicts.pubmed);
+        const takenKeys = new Set([...taken].map(sf => glossaryKey(singularShortForm(sf) || sf)));
+        // Where the paper defines the parts of a compound itself (EGFR and TKI
+        // of EGFR-TKI), its own words explain it.
+        const own = new Map([...accepted.values()].map(p => [singularShortForm(p.abbr) || p.abbr, flatten(p.term).replace(/s$/, '')]));
+        const definedInParts = (sf, term) => sf.split(/[-/]/).filter(part => /\p{Lu}/u.test(part))
+            .every(part => own.has(part) && flatten(term).includes(own.get(part)));
+        for (const [key, use] of glossaryUses(body, terms, sf => attempted.has(sf))) {
+            if (!use.inSentence || takenKeys.has(key)) continue;
+            const { term, certainty } = chooseMeaning(readGlossaryEntry(terms[key]), fieldsHere, fields, writtenOut);
+            if (certainty < howSure(key, use)) continue;
+            if ([...use.spellings].some(selfDefinedHere) && !writtenOut(term)) continue;
+            for (const abbr of use.spellings) {
+                if (definedInParts(abbr, term)) continue;
+                pairs.push({ abbr, term: term + ' (' + NOTES.usual + ')', source: 'pubmed', certainty: 'usual' });
+            }
+        }
+    }
+
+    // 6. The user's own definitions win, for short forms the paper uses. A
     //    definition of "EV" also covers a paper that writes "EVs".
     for (const [abbr, term] of Object.entries(dicts.userDefs || {})) {
         if (!abbr || !term || !forms(abbr).some(countOf)) continue;
@@ -1297,6 +1323,126 @@ function detectAbbreviations(text, dicts) {
     // Ignoring a short form ignores its singular and plural too.
     const ignored = dicts.ignore || [];
     return ignored.length ? pairs.filter(p => !ignored.some(i => sameShortForm(i, p.abbr))) : pairs;
+}
+
+/**
+ * The glossary's one spelling of a short form: TNF-α, TNFα and TNF-alpha are
+ * TNFalpha, IL-6 and IL6 are IL6. A hyphen between letters stays: C-G is not CG.
+ */
+function glossaryKey(sf) {
+    return plainSigns(sf).replace(/[\u0370-\u03ff]/gu, c => GREEK_NAMES[c.toLowerCase()] || c)
+        .replace(HYPHEN_IN_KEY, '');
+}
+var HYPHEN_IN_KEY = new RegExp('(?<=\\d)-|-(?=\\d|' + Object.values(GREEK_NAMES).join('|') + ')', 'g');
+
+// ---- the glossary drawn from PubMed (data/glossary.json) -----------------------------
+//
+// { terms: { SPF: "55c specific pathogen-free|17f sun protection factor|..." },
+//   fields: [[...]] }. 55 is the share (%) of the papers using SPF that give it
+// this meaning; c is the group of research fields the meaning belongs to, a row
+// and column of `fields`: how much more often than by chance abbreviations of
+// two groups meet in one paper (a logarithm, times 100). See eval/glossary.
+
+/** The meanings of a glossary entry: [{ share, field, term }], the usual one first. */
+function readGlossaryEntry(entry) {
+    return String(entry || '').split('|').map(m => /^(\d+)([a-z-]) (.+)$/.exec(m)).filter(Boolean)
+        .map(m => ({ share: Number(m[1]) / 100, field: m[2] === '-' ? -1 : m[2].charCodeAt(0) - 97, term: m[3] }));
+}
+
+// The heading and first 1500 characters of the sections that name authors by
+// their initials, and grants by codes.
+var BACK_MATTER = new RegExp('(?:^|\\n)[ \\t]*(?:[\\d.]+[ \\t]+)?(?:Authors?[\'\u2019]?s?[\'\u2019]? contributions?|CRediT|Funding'
+    + '|Acknowledge?ments?|Declarations?|(?:Conflicts?|Declaration) of (?:competing )?interests?|Competing interests)\\b[\\s\\S]{0,1500}', 'gi');
+
+/**
+ * The words of a text that the glossary knows and that are used as
+ * abbreviations, by glossary key: { spellings, n (how many uses), inSentence
+ * (not only among the letters of figures and headings), alone (not only inside
+ * compounds) }. Inside a compound, each known part counts, as the PBS of
+ * "PBS-treated". Not counted are the start of a longer name or code (ALG-1,
+ * GCF_0096, CRC 392), codons (AGU), and authors' initials in the back matter.
+ */
+function glossaryUses(text, terms, isDefinedHere) {
+    const prose = text.replace(BACK_MATTER, '\n');
+    const uses = new Map();
+    const count = (sf, inSentence, alone) => {
+        if ((sf.match(/\p{Lu}/gu) || []).length < 2 || /^[ACGTUN]{3,}$/.test(sf) || !looksLikeShortForm(sf)) return false;
+        const single = singularShortForm(sf) || sf, key = glossaryKey(single);
+        if (!terms[key]) return false;
+        const use = uses.get(key) || { spellings: new Set(), n: 0, inSentence: false, alone: false };
+        use.spellings.add(plainSigns(single));
+        use.n++;
+        use.inSentence = use.inSentence || inSentence;
+        use.alone = use.alone || alone;
+        uses.set(key, use);
+        return true;
+    };
+    const joint = '[' + HYPHENS + '/]';
+    const WORD = new RegExp('(?<![\\p{L}\\p{N}_])[\\p{L}\\p{N}]+(?:' + joint + '[\\p{L}\\p{N}]+)*(?![\\p{L}\\p{N}_])', 'gu');
+    for (const match of prose.matchAll(WORD)) {
+        const word = match[0], end = match.index + word.length;
+        if (!/\p{Lu}/u.test(word) || /^ \d/.test(prose.slice(end, end + 2))) continue;     // not "CRC 392"
+        const before = prose.slice(Math.max(0, match.index - 30), match.index), after = prose.slice(end, end + 30);
+        const inSentence = /(?<![\p{L}\p{N}])\p{Ll}{2,}[ ,(]+$/u.test(before) || /^[ ,)]+\p{Ll}{2,}(?![\p{L}\p{N}])/u.test(after);
+        if (count(word, inSentence, true)) continue;
+        // The longest known runs of its parts, unless the paper defines one itself.
+        const parts = word.split(new RegExp('(' + joint + ')'));
+        if (parts.length < 3 || parts.length > 11) continue;
+        const run = (i, j) => parts.slice(i, j + 1).join('');
+        for (let i = 0; i < parts.length; i += 2) {
+            for (let j = parts.length - 1; j >= i; j -= 2) {
+                if (j > i && isDefinedHere(run(i, j))) { i = j; break; }
+                if (/^\d/.test(parts[j + 2] || '')) continue;
+                if (count(run(i, j), inSentence || /^\p{Ll}{2,}$/u.test(parts[j + 2] || ''), false)) { i = j; break; }
+            }
+        }
+    }
+    return uses;
+}
+
+/** How many of a paper's own definitions belong to each group of fields. */
+function fieldsOfPaper(definitions, { fields, terms }) {
+    const votes = fields.map(() => 0);
+    for (const { abbr, term } of definitions) {
+        const known = readGlossaryEntry(terms[glossaryKey(singularShortForm(abbr) || abbr)]).find(m => sameMeaning(m.term, term));
+        if (known && known.field >= 0) votes[known.field]++;
+    }
+    return votes;
+}
+
+// Weight of the paper's fields, and of a meaning the paper writes out, against
+// how common each meaning is. Set, like howSure(), by hiding the definitions of
+// the benchmark's dev papers and predicting them.
+var FIELD_WEIGHT = 3, WRITTEN_OUT_WEIGHT = 20;
+
+/**
+ * How certain a meaning must be to be shown. At these limits about 19 in 20
+ * are right. Two letters are more often a product or a code, and what a paper
+ * uses only once is less surely an abbreviation; inside a compound, never.
+ */
+function howSure(key, { n, alone }) {
+    if (n < 2) return alone && key.length > 2 ? 0.95 : Infinity;
+    return key.length > 2 ? 0.8 : 0.9;
+}
+
+/**
+ * The meaning (of those a glossary entry lists) that fits a paper best, and
+ * how certain it is, from 0 to 1. Each starts with its share of all uses in
+ * PubMed, which the paper's fields then raise or lower: RT is mostly
+ * radiotherapy, but room temperature in a paper that otherwise speaks of
+ * chemistry.
+ */
+function chooseMeaning(meanings, votes, fields, isWrittenOut) {
+    const total = votes.reduce((n, v) => n + v, 0);
+    let best = { term: '', score: 0 };
+    let sum = Math.max(0, 1 - meanings.reduce((n, m) => n + m.share, 0));     // meanings too rare to list
+    for (const { term, share, field } of meanings) {
+        const fit = field < 0 ? 0 : votes.reduce((n, v, other) => n + v * fields[field][other] / 100, 0) / (total + 2);
+        const score = share * Math.exp(FIELD_WEIGHT * fit) * (isWrittenOut(term) ? WRITTEN_OUT_WEIGHT : 1);
+        sum += score;
+        if (score > best.score) best = { term, score };
+    }
+    return { term: best.term, certainty: best.score && best.score / sum };
 }
 
 /** Does the paper talk about the subject a glossary meaning belongs to? */
@@ -1589,7 +1735,8 @@ var AbbreviationHelper = {
     cache: new Map(),
     CACHE_LIMIT: 50,
     // Abbreviation dictionaries, loaded from the bundled data/abbreviations.json
-    // plus an optional user-editable copy in the Zotero data directory.
+    // and data/glossary.json, plus an optional user-editable file in the Zotero
+    // data directory.
     dictionaries: null,
     _dictionariesReady: null,
     // Settings, mirrored from preferences by _loadPrefs (defaults in prefs.js).
@@ -2097,7 +2244,8 @@ var AbbreviationHelper = {
             commonKnownDefs: Object.assign({}, base.commonKnownDefs, extra.commonKnownDefs),
             userDefs: Object.assign({}, base.userDefs, extra.userDefs),
             ignore: [].concat(base.ignore || [], extra.ignore || []),
-            databases
+            databases,
+            pubmed: base.pubmed
         };
     },
 
@@ -2120,6 +2268,15 @@ var AbbreviationHelper = {
             this.log('Could not read bundled dictionary: ' + e);
         }
 
+        // ... and the large glossary drawn from PubMed (see eval/glossary).
+        try {
+            const resp = await fetch(this.rootURI + 'data/glossary.json');
+            const { terms, fields } = (resp && resp.ok && await resp.json()) || {};
+            if (terms && fields) dicts.pubmed = { terms, fields };
+        } catch (e) {
+            this.log('Could not read the PubMed glossary: ' + e);
+        }
+
         // 2) Optional user-editable override in the Zotero data directory. It is
         //    created on first run; its entries extend/override the defaults.
         try {
@@ -2133,7 +2290,8 @@ var AbbreviationHelper = {
         // Drop any results cached before the full dictionary was ready.
         try { this.cache.clear(); } catch (e) {}
         this.log('Dictionaries ready: ' + Object.keys(dicts.staticDefs).length +
-            ' static, ' + Object.keys(dicts.commonKnownDefs).length + ' glossary entries.');
+            ' static, ' + Object.keys(dicts.commonKnownDefs).length + ' curated and ' +
+            Object.keys((dicts.pubmed || {}).terms || {}).length + ' PubMed glossary entries.');
         return dicts;
     },
 
@@ -4193,31 +4351,32 @@ var AbbreviationHelper = {
     // of cell lines, and "US-based" is not about ultrasound.
     NOT_COMPOUNDS: /^(?:ab-initio$|us-(?:based|made|fda)\b|mda-mb\b)/i,
 
-    // Well-known names whose first part a paper may define as something else:
-    // PD-1 is not about Parkinson's disease, CT-26 not about tomography, MMP-9
-    // not about a membrane potential. Each with what a meaning of that part
-    // says when it is the name's own (ER, estrogen receptor, in ER-α), or ''
-    // when there is none, as for cell lines. "#" is any number.
-    OTHER_NAMES: new Map([
-        ['programmed', 'PD-1 PD-2 PD-L1 PD-L2'], ['activator|adapt', 'AP-1 AP-2 AP-3'], ['specificity', 'SP-1 SP-3'],
-        ['nuclear factor', 'NF-κB NF-kB NF-Y'], ['nuclear factor|neurofibrom', 'NF-1 NF-2'],
-        ['estrogen', 'ER-α ER-β ER-alpha ER-beta'], ['androgen', 'AR-V7'], ['inositol', 'IP-3 PI-3 PI-3K PI-103 IRE-1'],
-        ['inducible protein', 'IP-10'], ['interleukin', 'IL-#'], ['cluster', 'CD-#'], ['neurotrophin', 'NT-3 NT-4'],
-        ['cannabinoid', 'CB-1 CB-2'], ['endothelin', 'ET-1'], ['angiotensin', 'AT-1 AT-2'],
-        ['oxygenase', 'HO-1 HO-2 COX-1 COX-2'], ['metallop', 'MMP-#'], ['metalloth', 'MT-1 MT-2'], ['glucagon', 'GLP-1 GLP-2'],
-        ['ganglioside', 'GM-1 GM-3'], ['colony', 'GM-CSF G-CSF M-CSF'], ['dendritic', 'DC-SIGN'], ['monocyte', 'MCP-1'],
-        ['casein|creatine', 'CK-1 CK-2'], ['light chain', 'LC-3'], ['breakpoint', 'BCR-ABL BCR-ABL1'],
-        ['immunoglobulin', 'TIM-3'], ['concentration|dose', 'IC-50 EC-50 LD-50 ED-50'],
-        ['hydroxytrypt', '5-HT'], ['deoxy', '2-DG'], ['methyladenine', '3-MA'], ['principal', 'PC-3 PC-9 PC-12'],
-        ['', 'CT-26 HT-22 HT-29 HT-1080 MC-38 BV-2 BT-20 BT-474 BT-549 ES-2 RT-4 LN-18 LN-229 SK-BR SK-MEL SK-OV SK-N '
-            + 'SH-SY5Y HL-60 EL-4 GL-261 TC-1 KG-1 MV-4 SW-480 SW-620 DU-145 HCT-15 HCT-116 CA-125 CA-19 LL-37 PA-1 TS-1 '
-            + 'MS-275 PS-341']
-    ].flatMap(([own, names]) => names.split(' ').map(name => [name, own]))),
+    // Names that stand for no words, so no glossary knows them, and that would
+    // otherwise be explained by their first part: cell lines (CT-26 is not about
+    // tomography) and a few compounds.
+    OTHER_NAMES: new Set(('CT-26 HT-22 HT-29 HT-1080 MC-38 BV-2 BT-20 BT-474 BT-549 ES-2 RT-4 LN-18 LN-229 SK-BR SK-MEL SK-OV SK-N '
+        + 'SH-SY5Y HL-60 EL-4 GL-261 TC-1 KG-1 MV-4 SW-480 SW-620 DU-145 HCT-15 HCT-116 PC-3 PC-9 PC-12 LL-37 PA-1 '
+        + 'TS-1 MS-275 PS-341 PI-103 GM-1 GM-3').split(' ')),
+
+    /**
+     * The meanings the glossaries give a name. In a numbered series of which
+     * they know three members or more, an unknown one (CD-45) has those of the
+     * others (CD-1, CD-3, CD-4).
+     */
+    _glossaryMeanings(name) {
+        const { commonKnownDefs = {}, pubmed } = this.dictionaries || {};
+        const meanings = n => [].concat(commonKnownDefs[n] || []).map(o => String(o.term || o))
+            .concat(readGlossaryEntry(pubmed && pubmed.terms[glossaryKey(n)]).map(m => m.term));
+        const own = meanings(name), series = /^(.*-)\d+\p{L}?$/u.exec(name);
+        if (own.length || !series) return own;
+        const members = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => meanings(series[1] + n)).filter(m => m.length);
+        return members.length >= 3 ? members.flat() : [];
+    },
 
     /**
      * Is a short form inside a compound (pieces i to j of the word) really
      * part of another name? Yes for OTHER_NAMES and for a longer form the
-     * glossary knows by another meaning (RT-PCR, where RT is room temperature).
+     * glossaries know by another meaning (PD-1, where PD is Parkinson's disease).
      * Two letters tied to a long number are a catalogue or cell-line name
      * (SB-431542), and tied to a short one or to a single letter they count
      * only where the paper itself defines them ("NP-1").
@@ -4229,22 +4388,19 @@ var AbbreviationHelper = {
         const joined = (a, b) => at(a) && at(b) && !/[/⋅·.]/.test(word.slice(end(a), pieces[a + 1].index)
             + word.slice(end(b - 1), pieces[b].index)) ? plainSigns(word.slice(pieces[a].index, end(b))) : '';
         const longer = [joined(i, j + 1), joined(i - 1, j)];
-        const meaning = this._splitNote(entry.term).meaning.toLowerCase();
+        if (longer.some(name => this.OTHER_NAMES.has(name))) return true;
 
-        const own = longer.map(name => this.OTHER_NAMES.get(name) ?? this.OTHER_NAMES.get(name.replace(/-\d+\p{L}*$/u, '-#')))
-            .find(o => o !== undefined);
-        if (own !== undefined) return !own || !new RegExp(own).test(meaning);
-
-        const glossary = (this.dictionaries && this.dictionaries.commonKnownDefs) || {};
-        const known = longer.map(name => name && glossary[name]).find(Boolean);
+        const known = longer.map(name => name ? this._glossaryMeanings(name) : []).find(m => m.length);
         if (known) {
             // It agrees when it starts out the same (interleukins, interleukin
-            // 6) or spells the short form itself (RNA, RNA sequencing).
-            const first = (/^\p{L}{4,}/u.exec(meaning) || [''])[0].replace(/s$/, '');
-            return ![].concat(known).some(o => {
-                const term = String(o.term || o);
-                return (first && term.toLowerCase().includes(first)) || term.split(/[\s-]/).includes(entry.abbr);
-            });
+            // 6) or shares most words; or if all that is known of it spells
+            // the short form (RNA sequencing).
+            const words = term => term.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+            const meaning = words(this._splitNote(entry.term).meaning);
+            const first = (meaning[0] || '').length >= 4 ? meaning[0].replace(/s$/, '') : null;
+            const spells = term => term.split(/[\s-]/).includes(entry.abbr);
+            return !known.every(spells) && !known.some(term => !spells(term) && ((first && flatten(term).includes(first))
+                || meaning.filter(w => words(term).includes(w)).length > meaning.length / 2));
         }
         if (!/^\p{Lu}\p{L}$/u.test(word.slice(pieces[i].index, end(j))) || entry.abbr === 'UV') return false;
         const codes = longer.map((name, after) => name && at(after ? i - 1 : j + 1));
@@ -4602,7 +4758,7 @@ var AbbreviationHelper = {
 
     // The note detection appends to every meaning the paper does not confirm:
     // "... (common term; not explicitly defined in this paper)".
-    NOTE_RE: /^(.*?)\s+\(((?:probable meaning|possible meanings from|from another paper|from \d+ other papers|common term|common possible meanings)[^()]*)\)$/,
+    NOTE_RE: /^(.*?)\s+\(((?:probable meaning|possible meanings from|from another paper|from \d+ other papers|common term|common possible meanings|usual meaning)[^()]*)\)$/,
 
     /** A meaning and the note on where it comes from ('' when it has none). */
     _splitNote(term) {

@@ -234,6 +234,8 @@
   "B-D",
   "Print",
   "Online",
-  "siRNAs"
+  "siRNAs",
+  "GFP",
+  "IPTG"
  ]
 }

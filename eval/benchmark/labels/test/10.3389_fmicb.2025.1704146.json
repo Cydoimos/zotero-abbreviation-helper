@@ -103,6 +103,7 @@
   "PUBLISHED",
   "C/30",
   "Shannon-Wiener",
-  "Chao1"
+  "Chao1",
+  "KEGG"
  ]
 }

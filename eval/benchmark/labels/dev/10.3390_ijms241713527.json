@@ -245,6 +245,16 @@
   "EGF",
   "cAMP",
   "DNA",
-  "TRAIL"
+  "TRAIL",
+  "ERK1",
+  "PP5",
+  "UPR",
+  "TRAF",
+  "FOXO1",
+  "RARβ",
+  "PI4P",
+  "PKCδ",
+  "PKCε",
+  "PKCα"
  ]
 }

@@ -28,8 +28,10 @@ function load(pluginFile, dictFile) {
   const sb = { globalThis: {}, Zotero: { debug() {} }, console };
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(pluginFile, 'utf8') + '\n;this.__H = AbbreviationHelper;', sb);
-  const dict = JSON.parse(fs.readFileSync(dictFile, 'utf8'));
-  sb.__H.dictionaries = { staticDefs: dict.staticDefs, commonKnownDefs: dict.commonKnownDefs };
+  const { staticDefs, commonKnownDefs } = JSON.parse(fs.readFileSync(dictFile, 'utf8'));
+  const glossary = path.join(path.dirname(dictFile), 'glossary.json');
+  const pubmed = fs.existsSync(glossary) ? JSON.parse(fs.readFileSync(glossary, 'utf8')) : undefined;
+  sb.__H.dictionaries = { staticDefs, commonKnownDefs, pubmed };
   return sb.__H;
 }
 

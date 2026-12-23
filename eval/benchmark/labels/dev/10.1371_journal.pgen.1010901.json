@@ -316,6 +316,8 @@
   "mRNA",
   "INDELs",
   "FDR",
-  "Zm"
+  "Zm",
+  "DMSO",
+  "GATK"
  ]
 }

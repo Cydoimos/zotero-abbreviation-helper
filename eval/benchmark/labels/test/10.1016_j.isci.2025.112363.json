@@ -418,6 +418,17 @@
   "Trizol",
   "TruSeq",
   "cBot",
-  "Cas9"
+  "Cas9",
+  "TCM",
+  "CRISPR-Cas9",
+  "TEMPOL",
+  "FSP1",
+  "NCBI",
+  "mRNA",
+  "CNV",
+  "hTERT",
+  "FITC",
+  "HPLC",
+  "DTT"
  ]
 }

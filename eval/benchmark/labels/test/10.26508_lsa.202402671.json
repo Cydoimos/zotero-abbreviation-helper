@@ -419,6 +419,13 @@
   "SICI",
   "R-HSA-1169410",
   "S-BIAD1169",
-  "S-BIAD1170"
+  "S-BIAD1170",
+  "GTPase",
+  "mTOR",
+  "STRING",
+  "CDK",
+  "GSK3",
+  "PKA",
+  "SDS-PAGE"
  ]
 }

@@ -275,6 +275,17 @@
   "DEJ",
   "SVM",
   "BP",
-  "SD"
+  "SD",
+  "FITC",
+  "CT",
+  "scRNA-seq",
+  "STAT1",
+  "RBP",
+  "ALPase",
+  "MALAT1",
+  "FBS",
+  "SV40",
+  "SDS-PAGE",
+  "PVDF"
  ]
 }

@@ -7,7 +7,7 @@ const dicts=require(path.join(ROOT,'src/data/abbreviations.json'));
 const gold=require('./gold-standard.json');
 function load(p){const c=fs.readFileSync(p,'utf8');const sb={globalThis:{},Zotero:{debug(){}},console};
  vm.createContext(sb);vm.runInContext(c+'\n;this.__H=AbbreviationHelper;',sb);const H=sb.__H;
- H.dictionaries={staticDefs:dicts.staticDefs,commonKnownDefs:dicts.commonKnownDefs};return H;}
+ H.dictionaries={staticDefs:dicts.staticDefs,commonKnownDefs:dicts.commonKnownDefs,pubmed:require(path.join(ROOT,'src/data/glossary.json'))};return H;}
 const A=load(process.argv[2]), B=load(process.argv[3]);
 let diffs=0, totalA=0, totalB=0;
 for(const paper of gold.papers){
