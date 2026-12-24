@@ -6,7 +6,8 @@ over it — so you can skim a PDF without scrolling back to hunt for the first u
 
 ![Hovering over "EV" in a paper shows "extracellular vesicles — defined in this paper"](docs/demo.gif)
 
-<sub>Paper shown: Hinestrosa et al., *Commun. Med.* 2, 29 (2022), open access.</sub>
+<sub>Paper shown: [Hinestrosa et al., *Commun. Med.* 2, 29 (2022)](https://doi.org/10.1038/s43856-022-00088-6),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 It can also offer database lookup links (gene, protein, cell line, chemical) for the
 name under the pointer, and list where any word is used in the paper, so you can jump to
@@ -110,9 +111,10 @@ To drop the abbreviation altogether, choose **Ignore “…” (Abbreviation Hel
 right-click on it then offers **Stop Ignoring “…”**.
 Both lists are under Meanings in the settings.
 
-![Right-clicking "Vol" in a paper's table and choosing Ignore "Vol" (Abbreviation Helper)](docs/ignore.gif)
+![Right-clicking "MCED" in a paper offers Edit "MCED" and Ignore "MCED"; once it is ignored, its meaning no longer appears](docs/ignore.gif)
 
-<sub>Paper shown: Guidoboni et al., *Invest. Ophthalmol. Vis. Sci.* 55, 4105 (2014).</sub>
+<sub>Paper shown: [Hinestrosa et al., *Commun. Med.* 2, 29 (2022)](https://doi.org/10.1038/s43856-022-00088-6),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 **Use definitions from my other papers** (on by default) remembers the definitions in
 the papers you open and offers them for papers that use an abbreviation without
@@ -274,6 +276,10 @@ MEDLINE/PubMed, a database of the U.S. National Library of Medicine. It was chan
 keeps the abbreviations defined in 100 papers or more, counts different wordings of one
 meaning together, and groups the research fields. How it is made, and how often it is
 right, is in `eval/glossary/README.md`.
+
+Allie is described in: Yamamoto Y, Yamaguchi A, Bono H, Takagi T. Allie: a database and
+a search service of abbreviations and long forms. *Database* 2011, bar013.
+[doi:10.1093/database/bar013](https://doi.org/10.1093/database/bar013)
 
 The detection method extends the published Schwartz–Hearst algorithm, cited
 above; the implementation here is original.
