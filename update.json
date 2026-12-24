@@ -23,6 +23,17 @@
               "strict_max_version": "10.*"
             }
           }
+        },
+        {
+          "version": "3.0.0",
+          "update_link": "https://github.com/Cydoimos/zotero-abbreviation-helper/releases/download/v3.0.0/abbreviation-helper-3.0.0.xpi",
+          "update_hash": "sha256:706269d7e41d1b57320c122f7dd8a5556cc8b21d581304d2cb530e41ee0d2ddf",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "7.0",
+              "strict_max_version": "11.*"
+            }
+          }
         }
       ]
     }
