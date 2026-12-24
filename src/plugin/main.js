@@ -25,27 +25,22 @@ var AbbreviationHelper = {
     // reader, so a disabled or updated plugin leaves nothing behind.
     _stopped: false,
 
-    /**
-     * Initialise the plugin.  Stores metadata and ensures we only
-     * initialise once.
-     */
+    /** Start the plugin, once. */
     init({ id, version, rootURI }) {
         if (this.initialized) return;
         this.id = id;
         this.version = version;
         this.rootURI = rootURI;
         this._instanceToken = 'ah-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-        // Restore saved user preferences (hover mode, Shift behavior, enabled
-        // database groups) so they persist across Zotero restarts.
         this._loadPrefs();
+        this._watchPrefs();
         this._settleUsesKey();
         this._startDictionaries();
         this._startLibrary();
         // The preference pane runs in the Settings window, a separate document
         // with no reference to this scope. Zotero is the one object both can
         // see, so the pane reaches the plugin through it.
-        try { Zotero.AbbreviationHelper = this; } catch (e) {}
-        this._watchPrefs();
+        Zotero.AbbreviationHelper = this;
         this.initialized = true;
     },
 
@@ -68,35 +63,26 @@ var AbbreviationHelper = {
         ]).finally(() => clearTimeout(timer));
     },
 
-    /**
-     * Write a debug message prefaced with the plugin name.
-     */
+    /** Write to Zotero's debug log. */
     log(msg) {
         Zotero.debug("Abbreviation Helper: " + msg);
     },
 
-    /** True on macOS; used only to label keys the way the platform names them. */
+    /** macOS has other names for the keys, and Command where others have Ctrl. */
     _isMac() {
-        try {
-            if (typeof Zotero !== 'undefined' && typeof Zotero.isMac === 'boolean') return Zotero.isMac;
-        } catch (e) {}
-        try { return /Mac/i.test(Services.appinfo.OS || ''); } catch (e) {}
-        return false;
+        return !!Zotero.isMac;
     },
 
-    /** IOUtils, preferring the runtime global and falling back to the module. */
-    async _getIOUtils() {
-        if (typeof IOUtils !== 'undefined') return IOUtils;
-        const mod = await ChromeUtils.importESModule('resource://gre/modules/IOUtils.sys.mjs');
-        return mod.IOUtils;
-    },
-
-    /** Join path segments using the separator implied by the base path. */
-    _joinPath(base, ...parts) {
-        const sep = base && base.indexOf('\\') !== -1 ? '\\' : '/';
-        let out = String(base).replace(/[\\\/]+$/, '');
-        for (const p of parts) out += sep + p;
-        return out;
+    /**
+     * The folder for the plugin's own files, or, with a name, a file in it; null
+     * if Zotero has no data folder.
+     */
+    _dataPath(name) {
+        let base = null;
+        try { base = Zotero.DataDirectory.dir; } catch (e) {}
+        if (!base) return null;
+        const separator = base.includes('\\') ? '\\' : '/';
+        return [base.replace(/[\\/]+$/, ''), 'abbreviation-helper'].concat(name || []).join(separator);
     },
 
     /** `v` if it is a plain object, otherwise a new empty one. */

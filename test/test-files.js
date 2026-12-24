@@ -248,21 +248,20 @@ const failure = promise => promise.then(() => null, e => e);
 
   // ---------- opening the Settings window ----------
   {
-    const z = makeZotero(), slow = gate(), opened = [];
-    const H = await z.start(), window = { openPreferences: pane => opened.push(pane || 'any') };
+    const z = makeZotero(), slow = gate(), H = await z.start(), { opened } = z;
     z.Zotero.PreferencePanes = { register: () => slow.wall.then(() => 'pane-1'), unregister() {} };
     H.registerPreferencePane();
-    H._openSettings(window);
+    H._openSettings();
     await wait(5);
     const early = opened.length;
     slow.open(); await wait(5);
     check('"Settings\u2026" right after the start waits for the pane', early === 0 && opened.join() === 'pane-1', opened.join());
-    H._openSettings(window);
+    H._openSettings();
     check('later it opens at once', opened.join() === 'pane-1,pane-1');
     H.unregisterPreferencePane();
     z.Zotero.PreferencePanes = { register: async () => { throw new Error('no'); } };
     await H.registerPreferencePane();
-    await H._openSettings(window);
+    await H._openSettings();
     check('without a pane, Settings opens where it was', opened.at(-1) === 'any');
   }
 
@@ -271,8 +270,7 @@ const failure = promise => promise.then(() => null, e => e);
     const z = makeZotero({ prefs: { tooltipFontSize: '900', usesCount: '77', hoverDelay: '3' } });
     const H = await z.start();
     check('a number no version offers falls back to the default', H.tooltipFontSize === 12 && H.usesCount === 3 && H.hoverDelay === 0);
-    Object.assign(z.prefs, { tooltipFontSize: '16', usesCount: '10', hoverDelay: '250' });
-    H._loadPrefs();
+    for (const [name, value] of Object.entries({ tooltipFontSize: '16', usesCount: '10', hoverDelay: '250' })) z.set(name, value);
     check('the ones offered count, also written as text', H.tooltipFontSize === 16 && H.usesCount === 10 && H.hoverDelay === 250);
   }
 

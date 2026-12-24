@@ -38,12 +38,8 @@ Object.assign(AbbreviationHelper, {
 
     /** The reader in the selected tab, or null when the library is showing. */
     _activeReader() {
-        let win = null;
-        try { win = Zotero.getMainWindow ? Zotero.getMainWindow() : null; } catch (e) {}
-        const tabs = win && win.Zotero_Tabs;
-        if (!tabs || tabs.selectedType !== 'reader') return null;
-        return (Zotero.Reader && typeof Zotero.Reader.getByTabID === 'function')
-            ? Zotero.Reader.getByTabID(tabs.selectedID) || null : null;
+        const win = Zotero.getMainWindow(), tabs = win && win.Zotero_Tabs;
+        return tabs && tabs.selectedType === 'reader' ? Zotero.Reader.getByTabID(tabs.selectedID) || null : null;
     },
 
     /**
@@ -100,11 +96,7 @@ Object.assign(AbbreviationHelper, {
     _installHoverForAllWindows() {
         if (this._stopped || !this._anyTooltipOn()) return;
         this._pruneHoverDocs();
-        let windows = [];
-        try { windows = Zotero.getMainWindows(); } catch (e) { windows = []; }
-        for (const win of windows) {
-            try { this._followKeysIn(win); } catch (e) { this.log('Failed to follow the keys in a window: ' + e); }
-        }
+        for (const win of Zotero.getMainWindows()) this._followKeysIn(win);
         // Without the list of readers, there is still the one in the selected tab.
         for (const reader of this._openReaders() || [this._activeReader()].filter(Boolean)) {
             try {
@@ -131,32 +123,26 @@ Object.assign(AbbreviationHelper, {
     },
 
     _installHoverIn(docs, reader) {
-        for (let doc of docs) {
-            if (!doc || !doc.body) continue;
+        for (const doc of docs) {
+            if (!doc || !doc.body || !doc.defaultView) continue;
             this._docReader.set(doc, reader);
             if (this.hoverDocs.some(rec => rec.doc === doc)) continue;
             if (!this._showsPdfText(doc)) continue;
             this._dropIfReplaced(reader.itemID).catch(e => this.log('Could not check the file of a paper: ' + e));
-            const move = (event) => this._onReaderMouseMove(doc, event);
-            const out = (event) => this._onReaderMouseLeave(doc, event);
-            const scroll = (event) => this._onReaderScroll(doc, event);
-            const click = (event) => this._onReaderClick(doc, event);
-            const keydown = (event) => this._onReaderKeyDown(doc, event);
-            const keyup = (event) => this._onReaderKeyUp(doc, event);
-            const blur = () => this._onReaderBlur(doc);
-            const contextmenu = (event) => this._onReaderContextMenu(doc, event);
-            // Key-up is listened for on the window only: it sees every key-up
-            // the document does, so listening on both ran the handler twice.
-            const keyTarget = doc.defaultView || doc;
-            doc.addEventListener('mousemove', move, true);
-            doc.addEventListener('mouseleave', out, true);
-            doc.addEventListener('scroll', scroll, true);
-            doc.addEventListener('click', click, true);
-            doc.addEventListener('contextmenu', contextmenu, true);
-            doc.addEventListener('keydown', keydown, true);
-            keyTarget.addEventListener('keyup', keyup, true);
-            try { if (doc.defaultView) doc.defaultView.addEventListener('blur', blur, true); } catch (e) {}
-            this.hoverDocs.push({ doc, move, out, scroll, click, contextmenu, keydown, keyup, keyTarget, blur });
+            const win = doc.defaultView;
+            const listeners = [
+                [doc, 'mousemove', event => this._onReaderMouseMove(doc, event)],
+                [doc, 'mouseleave', event => this._onReaderMouseLeave(doc, event)],
+                [doc, 'scroll', event => this._onReaderScroll(doc, event)],
+                [doc, 'click', event => this._onReaderClick(doc, event)],
+                [doc, 'contextmenu', event => this._onReaderContextMenu(doc, event)],
+                [doc, 'keydown', event => this._onReaderKeyDown(doc, event)],
+                // On the window, which also hears of a key let go outside the text.
+                [win, 'keyup', event => this._onReaderKeyUp(doc, event)],
+                [win, 'blur', () => this._onReaderBlur(doc)]
+            ];
+            for (const [target, type, listener] of listeners) target.addEventListener(type, listener, true);
+            this.hoverDocs.push({ doc, listeners });
         }
     },
 
@@ -205,26 +191,18 @@ Object.assign(AbbreviationHelper, {
         }
     },
 
+    /** The document of a reader and those of the frames in it, which hold the pages. */
     _getReaderDocuments(window) {
         const docs = [];
-        function addDoc(doc) {
-            if (doc && docs.indexOf(doc) === -1) docs.push(doc);
-        }
-        function walkDoc(doc, depth) {
+        const walk = (doc, depth) => {
             if (!doc || depth > 3) return;
-            addDoc(doc);
-            let nodes = [];
-            try { nodes = doc.querySelectorAll('iframe, frame, browser'); } catch (e) { nodes = []; }
-            for (let node of nodes) {
-                try {
-                    if (node.contentDocument) walkDoc(node.contentDocument, depth + 1);
-                    else if (node.contentWindow && node.contentWindow.document) walkDoc(node.contentWindow.document, depth + 1);
-                } catch (e) {
-                    // Cross-context reader frames may deny access. Ignore them.
-                }
+            docs.push(doc);
+            for (const frame of doc.querySelectorAll('iframe')) {
+                // A frame may deny access.
+                try { walk(frame.contentDocument, depth + 1); } catch (e) {}
             }
-        }
-        try { walkDoc(window.document, 0); } catch (e) {}
+        };
+        try { walk(window.document, 0); } catch (e) {}
         return docs;
     },
 
@@ -238,22 +216,14 @@ Object.assign(AbbreviationHelper, {
 
     _removeHoverListeners() {
         this._letGo();
-        for (let rec of this.hoverDocs || []) {
+        for (const { doc, listeners } of this.hoverDocs) {
             try {
-                rec.doc.removeEventListener('mousemove', rec.move, true);
-                rec.doc.removeEventListener('mouseleave', rec.out, true);
-                rec.doc.removeEventListener('scroll', rec.scroll, true);
-                if (rec.click) rec.doc.removeEventListener('click', rec.click, true);
-                if (rec.contextmenu) rec.doc.removeEventListener('contextmenu', rec.contextmenu, true);
-                if (rec.keydown) rec.doc.removeEventListener('keydown', rec.keydown, true);
-                if (rec.keyup) (rec.keyTarget || rec.doc).removeEventListener('keyup', rec.keyup, true);
-                try { if (rec.doc.defaultView && rec.blur) rec.doc.defaultView.removeEventListener('blur', rec.blur, true); } catch (e) {}
-                this._hideHoverTooltip(rec.doc);
-                // Take the tooltip out of the page too, so nothing of the
-                // plugin is left behind once hover is off or it is disabled.
-                const tip = rec.doc.getElementById('abbreviation-helper-tooltip');
-                if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
-            } catch (e) {}
+                for (const [target, type, listener] of listeners) target.removeEventListener(type, listener, true);
+                this._hideHoverTooltip(doc);
+                // The tooltip too, so nothing of the plugin is left in the page.
+                const tip = doc.getElementById('abbreviation-helper-tooltip');
+                if (tip) tip.remove();
+            } catch (e) {}      // a page that is gone
         }
         this.hoverDocs = [];
         for (const rec of this.keyWindows) {

@@ -73,7 +73,7 @@ Object.assign(AbbreviationHelper, {
             match.textContent = use.match;
             return {
                 label: [page, use.before, match, use.after],
-                choose: () => this._jumpToUse(doc, use, word).catch(e => this.log('Could not go to the use: ' + e))
+                choose: () => this._jumpToUse(doc, use).catch(e => this.log('Could not go to the use: ' + e))
             };
         }), false);
     },
@@ -82,7 +82,7 @@ Object.assign(AbbreviationHelper, {
      * Go to a use: the reader turns to its page, keeping the place you came
      * from for its Back button, then the word is marked for a moment.
      */
-    async _jumpToUse(doc, use, word) {
+    async _jumpToUse(doc, use) {
         const reader = this._docReader.get(doc) || this._activeReader();
         this._forgetHover(this.hoverPinnedDoc || doc);
         if (!reader || typeof reader.navigate !== 'function') return;

@@ -5,6 +5,7 @@
  * and the scripts it loads are the real files; Zotero is faked. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
 const fs = require('fs'), vm = require('vm');
+const { makePrefs, makeLoader } = require('./fake-zotero.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
 const LIBRARY = '/zotero/abbreviation-helper/library-definitions.json';
@@ -39,7 +40,7 @@ const PREFS_FROM_2_1_0 = {
 
 function start(files, prefs) {
   const FS = Object.assign({}, files);
-  const P = new Map(Object.entries(prefs).map(([k, v]) => [BRANCH + k, v]));
+  const P = new Map(Object.entries(prefs).map(([k, v]) => [BRANCH + k, v])), service = makePrefs(P);
   const tools = { id: 'menu_ToolsPopup', childNodes: [], appendChild(c) { this.childNodes.push(c); return c; } };
   const el = tag => ({ tagName: tag, childNodes: [], _attrs: {}, setAttribute(k, v) { this._attrs[k] = String(v); }, removeAttribute(k) { delete this._attrs[k]; },
     getAttribute(k) { return this._attrs[k]; }, appendChild(c) { this.childNodes.push(c); return c; },
@@ -58,27 +59,20 @@ function start(files, prefs) {
     },
     Zotero: {
       debug() {}, alert() {}, DataDirectory: { dir: '/zotero' },
-      Prefs: { get: k => P.get(k), set: (k, v) => P.set(k, v) },
+      Prefs: service.Prefs,
       getMainWindows: () => [window], getMainWindow: () => window,
       getActiveZoteroPane: () => ({ getSelectedItems: () => [] }),
-      Promise: { delay: ms => wait(ms) },
       PreferencePanes: { register: () => 'pane', unregister() {} },
       Notifier: { registerObserver: () => 'obs', unregisterObserver() {} }
     },
     Services: {
-      scriptloader: {
-        loadSubScriptWithOptions(url, { target, ignoreCache, allowUnsafeURL }) {
-          if (target !== vm.runInContext('globalThis', sandbox)) throw new Error('loaded into another scope');
-          if (!ignoreCache || !allowUnsafeURL) throw new Error('Trying to load untrusted URI.: ' + url);
-          vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox);
-        }
-      },
-      prefs: { getBranch: () => ({ addObserver() {}, removeObserver() {} }) }
+      prefs: service.prefs
     }
   };
+  sandbox.Services.scriptloader = makeLoader(sandbox);
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(SRC_DIR + '/bootstrap.js', 'utf8'), sandbox);
-  return { sandbox, FS, P };
+  return { sandbox, FS, P, defaults: service.defaults };
 }
 
 (async () => {
@@ -89,6 +83,8 @@ function start(files, prefs) {
   await wait(20);
 
   // ---------- settings carry over ----------
+  check('every setting has its default at once, not after a restart', [...fs.readFileSync(SRC_DIR + '/prefs.js', 'utf8').matchAll(/^pref\("([^"]+)", (.+)\);$/gm)]
+    .every(([, name, value]) => z.defaults.get(name) === JSON.parse(value)), z.defaults.size + ' defaults');
   check('modifier keys are kept', H.tooltipModifier === 'shift' && H.databaseLinksModifier === 'ctrl');
   check('text size stored as text by 2.1.0 still works', H.tooltipFontSize === 16, String(H.tooltipFontSize));
   check('theme and link options are kept', H.tooltipTheme === 'light' && H.databaseLinksOnAbbreviations === false);
@@ -212,7 +208,7 @@ function start(files, prefs) {
     && after.userDefs.LB === 'lysogeny broth' && after.ignore.includes('NEB') && Array.isArray(after.databases));
 
   // ---------- leftovers of the old version ----------
-  const old = { id: 'abbreviation-helper-tooltip', dataset: {}, parentNode: null };
+  const old = { id: 'abbreviation-helper-tooltip', dataset: {}, parentNode: null, remove() { this.parentNode = null; } };
   const page = { body: { appendChild(c) { c.parentNode = this; return c; }, removeChild(c) { c.parentNode = null; } },
     getElementById: id => (id === old.id && old.parentNode ? old : null), createElement: () => ({ style: {}, dataset: {},
       setAttribute() {}, addEventListener() {} }) };

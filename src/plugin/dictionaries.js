@@ -189,7 +189,7 @@ Object.assign(AbbreviationHelper, {
                 const ok = WEB_ADDRESS.test(String(d.url).replace(/\{(?:q|raw)\}/g, 'x'));
                 if (!ok) leftOut.push('The address of the database "' + d.label + '" has to be a web address, starting with https:// or http://, without a user name or password.');
                 return ok;
-            }),
+            }).map(d => Object.assign({}, d, { group: d.group || 'Databases' })),
             leftOut
         };
     },

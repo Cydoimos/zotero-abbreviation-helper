@@ -33,7 +33,7 @@ function makeEnv(files, prefs) {
   // Most of these tests are about database links, off for a new install
   // since 2.2.0: switched on as a user would, unless a saved setting says.
   H.databaseLinksEnabled = true;
-  return { H, FS, P };
+  return { H, FS, P, Zotero: sb.Zotero };
 }
 
 let pass = true;
@@ -177,14 +177,12 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   H._isMac = () => true;
 
   // ---------- 4c. paths work on both separator conventions ----------
-  check('POSIX data directory path',
-    H._joinPath('/home/u/Zotero', 'abbreviation-helper', 'abbreviations.json')
-      === '/home/u/Zotero/abbreviation-helper/abbreviations.json');
+  const paths = makeEnv({}), pathIn = (dir) => { paths.Zotero.DataDirectory.dir = dir; return paths.H._userDictionaryPath(); };
+  check('POSIX data directory path', pathIn('/home/u/Zotero') === '/home/u/Zotero/abbreviation-helper/abbreviations.json');
   check('Windows data directory path',
-    H._joinPath('C:\\Users\\u\\Zotero', 'abbreviation-helper', 'abbreviations.json')
-      === 'C:\\Users\\u\\Zotero\\abbreviation-helper\\abbreviations.json');
-  check('trailing separator does not double up',
-    H._joinPath('/home/u/Zotero/', 'x') === '/home/u/Zotero/x');
+    pathIn('C:\\Users\\u\\Zotero') === 'C:\\Users\\u\\Zotero\\abbreviation-helper\\abbreviations.json');
+  check('trailing separator does not double up', pathIn('/home/u/Zotero/') === '/home/u/Zotero/abbreviation-helper/abbreviations.json');
+  check('no data folder, no path', pathIn(null) === null);
 
   // ---------- 5. databases from config ----------
   ({ H } = makeEnv({}));

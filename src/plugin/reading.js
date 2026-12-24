@@ -25,92 +25,48 @@ Object.assign(AbbreviationHelper, {
     ordinaryCache: new Map(),
 
     /**
-     * Scan a PDF for abbreviation definitions: the one open in the active
-     * reader tab, or, when the library is showing, the first PDF of the
-     * selected item (options.readerOnly skips the library). Unless
-     * options.silent is set, the list is copied to the clipboard and a preview
-     * is shown. Asked for by hand, the PDF is read again.
+     * "Scan This PDF and Copy List" in the Tools menu: read the PDF again, copy
+     * the list to the clipboard and show a preview.
      */
-    async scanCurrent(options) {
-        options = options || {};
-        const info = await this._getCurrentAttachment({ readerOnly: !!options.readerOnly });
-        if (!info) {
-            if (!options.silent) {
-                Zotero.alert(null, 'Abbreviation Helper', 'Please open a PDF in the Zotero reader or select an item with a PDF attachment.');
-            }
+    async scanCurrent() {
+        const item = await this._pdfInReader() || await this._selectedPdf();
+        if (!item) {
+            Zotero.alert(null, 'Abbreviation Helper', 'Please open a PDF in the Zotero reader or select an item with a PDF attachment.');
             return;
         }
-        // Ensure the full dictionary has loaded before detecting so results and
-        // the per-item cache are computed with the complete dictionary.
-        try { await this._dictionariesReady; } catch (e) {}
+        await this._dictionariesReady;
         if (this._stopped) return;
-        let pairs;
-        try {
-            pairs = await this._pairsForItem(info.item, !options.silent);
-        } catch (err) {
-            this.log('Failed to extract text: ' + err);
-            throw err;
-        }
+        const pairs = await this._pairsForItem(item, true);
         if (this._stopped) return pairs;
         // Another paper may be on screen by now, or the library.
-        if (this._activeReaderItemID() === info.item.id) this._setActiveHoverPairs(info.item.id, pairs);
+        if (this._activeReaderItemID() === item.id) this._setActiveHoverPairs(item.id, pairs);
         this._installHoverForAllWindows();
-        if (!options.silent) this._showDialog(pairs);
+        this._showDialog(pairs);
         return pairs;
     },
 
-    /**
-     * Find the PDF to work on and return { item, path }, or null.
-     *
-     * The PDF open in the active reader tab comes first. Otherwise (the
-     * library is showing, or the reader holds something other than a PDF)
-     * the selected item is used, unless options.readerOnly is set: the
-     * attachment itself, or the first PDF of a regular item. The background
-     * scan passes readerOnly, so browsing the library never triggers a scan.
-     *
-     * @returns {Promise<{ item: _ZoteroTypes.Item, path: string }|null>}
-     */
-    async _getCurrentAttachment(options) {
-        options = options || {};
-        try {
-            const itemID = this._activeReaderItemID();
-            if (itemID) {
-                const found = await this._pdfAttachmentInfo(await Zotero.Items.getAsync(itemID));
-                if (found) return found;
-            }
-        } catch (e) {
-            this.log('Could not read the active reader tab: ' + e);
-        }
-        if (options.readerOnly) return null;
+    /** The PDF open in the selected reader tab, or null: the library, an EPUB, a web page. */
+    async _pdfInReader() {
+        const itemID = this._activeReaderItemID();
+        return itemID === null ? null : this._asPdf(await Zotero.Items.getAsync(itemID));
+    },
 
+    /** The PDF selected in the library, or the first one of the selected item, or null. */
+    async _selectedPdf() {
         const pane = Zotero.getActiveZoteroPane();
-        if (!pane) return null;
-        const sel = pane.getSelectedItems();
-        if (!sel || !sel.length) return null;
-        const item = sel[0];
-        if (item.isAttachment && item.isAttachment()) {
-            const found = await this._pdfAttachmentInfo(item);
-            if (found) return found;
-        }
-        const attachments = item.getAttachments ? item.getAttachments() : [];
-        for (const id of attachments) {
-            const found = await this._pdfAttachmentInfo(await Zotero.Items.getAsync(id));
-            if (found) return found;
+        const [item] = (pane && pane.getSelectedItems()) || [];
+        if (!item) return null;
+        if (item.isAttachment()) return this._asPdf(item);
+        for (const id of item.isRegularItem() ? item.getAttachments() : []) {
+            const pdf = this._asPdf(await Zotero.Items.getAsync(id));
+            if (pdf) return pdf;
         }
         return null;
     },
 
-    /** { item, path } for a PDF attachment whose file path is known, else null. */
-    async _pdfAttachmentInfo(att) {
-        if (!att || !att.isAttachment || !att.isAttachment()) return null;
-        if (typeof att.isPDFAttachment === 'function' ? !att.isPDFAttachment()
-            : !String(att.attachmentContentType || '').includes('pdf')) return null;
-        let path;
-        if (typeof att.getFilePath === 'function') path = att.getFilePath();
-        if (!path && typeof att.getFilePathAsync === 'function') {
-            try { path = await att.getFilePathAsync(); } catch (e) {}
-        }
-        return path ? { item: att, path } : null;
+    /** The item itself if it is a PDF whose file is known, else null. */
+    _asPdf(item) {
+        return item && item.isPDFAttachment() && item.getFilePath() ? item : null;
     },
 
     /**
@@ -195,24 +151,13 @@ Object.assign(AbbreviationHelper, {
     },
 
     /**
-     * Extract the full text of a PDF attachment with Zotero's own PDF worker.
-     * `Zotero.PDFWorker.getFullText(itemID)` exists in every supported version
-     * (7 to 11) and returns { text, ... } with a form feed between pages.
-     * A PDF with no text layer gives an empty string, which simply yields no
-     * abbreviations.
-     *
-     * @param {_ZoteroTypes.Item} item Attachment item representing the PDF
-     * @returns {Promise<string>} The full extracted text
+     * The full text of a PDF, from Zotero's own PDF worker, with a form feed
+     * between pages: the detector uses those to find running headers and footers.
+     * A PDF without a text layer gives '', and so no abbreviations.
      */
     async _extractTextForItem(item) {
-        const worker = Zotero.PDFWorker;
-        if (!worker || typeof worker.getFullText !== 'function') {
-            throw new Error('Zotero.PDFWorker.getFullText is not available');
-        }
-        const result = await worker.getFullText(item.id);
-        // Page breaks (form feeds) are kept: the detector uses them to find
-        // running headers and footers.
-        return (result && typeof result.text === 'string') ? result.text : '';
+        const result = await Zotero.PDFWorker.getFullText(item.id);
+        return (result && result.text) || '';
     },
 
     /**
@@ -221,18 +166,13 @@ Object.assign(AbbreviationHelper, {
      * adds the loaded dictionaries (bundled defaults merged with the user's)
      * and, when the setting is on, the definitions of the user's other papers.
      * It changes nothing; learning from the result is a step of its own (see
-     * _learnFrom).
-     *
-     * @param {string} text Text extracted from the PDF
-     * @param {_ZoteroTypes.Item} [item] The PDF attachment, which identifies
-     *   the paper in the library store; without it the library is not used.
-     * @returns {Array<{abbr: string, term: string, source: string, certainty: string}>}
+     * _learnFrom). `item` is the PDF, so that its own definitions are not taken
+     * for those of another paper; without it, no other papers are used.
      */
     _detectAbbreviations(text, item) {
         const dicts = this.dictionaries || {};
-        const key = item ? this._libraryKey(item) : null;
-        if (!this.useLibraryDefinitions || !key) return detectAbbreviations(text, dicts);
-        return detectAbbreviations(text, Object.assign({}, dicts, { library: this._libraryDefinitions(key) }));
+        if (!this.useLibraryDefinitions || !item) return detectAbbreviations(text, dicts);
+        return detectAbbreviations(text, Object.assign({}, dicts, { library: this._libraryDefinitions(this._libraryKey(item)) }));
     },
 
     /** Forget what was found in every paper, but keep the texts. */

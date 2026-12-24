@@ -30,9 +30,7 @@ var AbbrevSettings = {
 
     init() {
         if (this._initialised) return true;
-        if (typeof document === 'undefined') return false;
-        const root = document.getElementById(this.ROOT_ID);
-        if (!root) return false;            // markup not inserted yet
+        if (!document.getElementById(this.ROOT_ID)) return false;            // markup not inserted yet
         this._initialised = true;
         this.doc = document;
         // One part failing must not keep the others from working.
@@ -49,7 +47,7 @@ var AbbrevSettings = {
      */
     _followPlugin() {
         const H = this.helper;
-        if (!H || !H.settingsPanes) return;
+        if (!H) return;
         const refresh = () => this.refresh();
         H.settingsPanes.add(refresh);
         this.doc.defaultView.addEventListener('unload', () => H.settingsPanes.delete(refresh));
@@ -67,30 +65,26 @@ var AbbrevSettings = {
 
     /* ---- definitions learned from other papers --------------------------- */
     _showLibraryCount() {
-        const H = this.helper;
-        const n = (H && H._libraryPaperCount) ? H._libraryPaperCount() : 0;
-        const el = this._byId('abbrev-settings-library-count');
-        if (el) el.textContent = n ? 'Learned from ' + n + (n === 1 ? ' paper' : ' papers') + ' so far.' : 'Nothing learned yet.';
+        const H = this.helper, el = this._byId('abbrev-settings-library-count');
+        if (!H || !el) return;
+        const n = H._libraryPaperCount();
+        el.textContent = n ? 'Learned from ' + n + (n === 1 ? ' paper' : ' papers') + ' so far.' : 'Nothing learned yet.';
         // Nothing learned, nothing to forget. What was learned can be
         // forgotten at any time, also while meanings are off.
-        const failed = !!(H && H.forgetFailed);
-        this._setDisabled('abbrev-settings-library-forget', !n && !failed);
-        this._error('abbrev-settings-library-error', failed ? 'They are no longer used, but their file could not be deleted: '
+        this._setDisabled('abbrev-settings-library-forget', !n && !H.forgetFailed);
+        this._error('abbrev-settings-library-error', H.forgetFailed ? 'They are no longer used, but their file could not be deleted: '
             + 'library-definitions.json, next to your abbreviations file. Press the button again to try once more.' : '');
     },
 
     _forgetLibrary() {
         const H = this.helper;
-        if (!H || !H._forgetLibrary) return;
-        const n = H._libraryPaperCount ? H._libraryPaperCount() : 0;
+        if (!H) return;
+        const n = H._libraryPaperCount();
         const question = n ? 'Forget the definitions learned from ' + n + (n === 1 ? ' paper' : ' papers')
             + '? Papers you open from now on are learned from again while the setting is on.'
             : 'Delete the file with the definitions learned before?';
-        let ok = false;
-        try { ok = Services.prompt.confirm(this.doc.defaultView, 'Abbreviation Helper', question); }
-        catch (e) { this._log('No confirmation dialog: ' + e); }
-        if (!ok) return;
-        Promise.resolve(H._forgetLibrary())
+        if (!Services.prompt.confirm(this.doc.defaultView, 'Abbreviation Helper', question)) return;
+        H._forgetLibrary()
             .catch(e => this._log('Could not delete the learned definitions: ' + e))
             .then(() => this._showLibraryCount());
     },
@@ -101,8 +95,8 @@ var AbbrevSettings = {
      */
     _showFileStatus() {
         const H = this.helper;
-        const problem = H && H.userFileError;
-        const leftOut = (H && H.dictionaries && H.dictionaries.leftOut) || [];
+        if (!H) return;
+        const problem = H.userFileError, leftOut = H.dictionaries.leftOut || [];
         const whatToDo = 'Open it with "Open abbreviations file…" below, correct it, then press "Reload from file".';
         this._error('abbrev-settings-file-error', problem
             ? 'Your abbreviations file could not be read, so your own entries are not in use. '
@@ -111,12 +105,21 @@ var AbbrevSettings = {
                 + (leftOut.length > 5 ? ' (and ' + (leftOut.length - 5) + ' more)' : '') + ' ' + whatToDo : '');
     },
 
-    /** Why a change was not saved, in the plugin's words when it has them. */
-    _saveError(id, e, what) {
-        this._log('Could not ' + what + ': ' + e);
-        const H = this.helper;
-        this._error(id, (H && H._saveFailedMessage) ? H._saveFailedMessage(e) : 'Could not save that entry.');
-        this._showFileStatus();
+    /**
+     * Make a change to the abbreviations file, and say below the list, in the
+     * element `errorId`, if it could not be saved. When it is saved, the plugin
+     * has the lists drawn again (see _followPlugin). True if it was.
+     */
+    async _save(errorId, change) {
+        this._error(errorId, '');
+        try {
+            await change();
+            return true;
+        } catch (e) {
+            this._log('Could not save a change: ' + e);
+            this._error(errorId, this.helper ? this.helper._saveFailedMessage(e) : 'Could not save the change.');
+            return false;
+        }
     },
 
     _log(msg) {
@@ -132,21 +135,14 @@ var AbbrevSettings = {
     /* ---- what shows each tooltip ------------------------------------------ */
     /**
      * The "Show:" list of each tooltip, built here because its entries come
-     * from the plugin: the modifier keys, named for the platform. Where a
-     * word is used has no "Always": shown for every word, it would hide
-     * every meaning.
+     * from the plugin: the modifier keys, named for the platform.
      */
     _fillModifierMenus() {
         const H = this.helper;
-        const modifiers = (H && H._modifierChoices) ? H._modifierChoices() : [
-            { id: 'none', label: 'Always' },
-            { id: 'shift', label: 'Only while holding Shift' },
-            { id: 'ctrl', label: 'Only while holding Ctrl' },
-            { id: 'alt', label: 'Only while holding Alt' }
-        ];
-        this._fillMenu('abbrev-settings-tooltip-modifier', modifiers);
-        this._fillMenu('abbrev-settings-db-modifier', modifiers);
-        this._fillMenu('abbrev-settings-uses-modifier', modifiers.filter(c => c.id !== 'none'));
+        if (!H) return;
+        this._fillMenu('abbrev-settings-tooltip-modifier', H._modifierChoices());
+        this._fillMenu('abbrev-settings-db-modifier', H._modifierChoices());
+        this._fillMenu('abbrev-settings-uses-modifier', H._usesModifierChoices());
     },
 
     _fillMenu(id, choices) {
@@ -172,152 +168,99 @@ var AbbrevSettings = {
 
     /* ---- your abbreviations ---------------------------------------------- */
     _buildDefinitionList() {
-        const body = this._byId('abbrev-settings-def-list');
-        if (!body) return;
-        while (body.firstChild) body.removeChild(body.firstChild);
-
-        const H = this.helper;
-        const defs = (H && H._userDefinitions) ? H._userDefinitions() : {};
-        const names = Object.keys(defs).sort();
-        if (!names.length) {
-            body.appendChild(this._emptyRow(3, 'You have not defined any abbreviations yet.'));
-            return;
-        }
+        const H = this.helper, body = this._emptied('abbrev-settings-def-list');
+        if (!H || !body) return;
+        const defs = H._userDefinitions(), names = Object.keys(defs).sort();
+        if (!names.length) body.appendChild(this._emptyRow(3, 'You have not defined any abbreviations yet.'));
         for (const abbr of names) {
-            const tr = this._html('tr');
-            tr.appendChild(this._cell(abbr, 'abbrev-settings-short'));
-            tr.appendChild(this._cell(defs[abbr]));
-            tr.appendChild(this._actionCell('Remove', () => {
-                Promise.resolve(H._removeUserDefinition(abbr))
-                    .then(() => {
-                        this._error('abbrev-settings-def-error', '');
-                        this._buildDefinitionList();
-                    })
-                    .catch(e => this._saveError('abbrev-settings-def-error', e, 'remove ' + abbr));
-            }));
-            body.appendChild(tr);
+            body.appendChild(this._row(
+                this._cell(abbr, 'abbrev-settings-short'),
+                this._cell(defs[abbr]),
+                this._actionCell('Remove', () => this._save('abbrev-settings-def-error', () => H._removeUserDefinition(abbr)))));
         }
     },
 
-    _addDefinition() {
-        const H = this.helper;
-        const abbrEl = this._byId('abbrev-settings-def-abbr');
-        const termEl = this._byId('abbrev-settings-def-term');
-        if (!H || !abbrEl || !termEl) return;
-
-        const abbr = String(abbrEl.value || '').trim();
-        const term = String(termEl.value || '').trim();
+    async _addDefinition() {
+        const H = this.helper, ERROR = 'abbrev-settings-def-error';
+        const abbrEl = this._byId('abbrev-settings-def-abbr'), termEl = this._byId('abbrev-settings-def-term');
+        if (!H) return;
+        const abbr = abbrEl.value.trim(), term = termEl.value.trim();
         if (!abbr || !term) {
-            this._error('abbrev-settings-def-error',
-                'Enter both a short form and what it means.');
+            this._error(ERROR, 'Enter both a short form and what it means.');
             return;
         }
-        this._error('abbrev-settings-def-error', '');
-        Promise.resolve(H._setUserDefinition(abbr, term))
-            .then(() => {
-                this._clearIfStill(abbrEl, abbr);
-                this._clearIfStill(termEl, term);
-                this._buildDefinitionList();
-            })
-            .catch(e => this._saveError('abbrev-settings-def-error', e, 'add ' + abbr));
+        if (!await this._save(ERROR, () => H._setUserDefinition(abbr, term))) return;
+        this._clearIfStill(abbrEl, abbr);
+        this._clearIfStill(termEl, term);
     },
 
     /** Empty a field once its entry is saved, unless something else is being typed by then. */
     _clearIfStill(input, saved) {
-        if (String(input.value || '').trim() === saved) input.value = '';
+        if (input.value.trim() === saved) input.value = '';
     },
 
     /* ---- ignore list ----------------------------------------------------- */
     _buildIgnoreList() {
-        const body = this._byId('abbrev-settings-ignore-list');
-        if (!body) return;
-        while (body.firstChild) body.removeChild(body.firstChild);
-
-        const H = this.helper;
-        const list = (H && H._ignoreList) ? H._ignoreList() : [];
-        this._setDisabled('abbrev-settings-ignore-clear', !list.length);
-        if (!list.length) {
-            body.appendChild(this._emptyRow(2, 'Nothing is being ignored.'));
-            return;
-        }
-        for (const abbr of list.slice().sort()) {
-            const tr = this._html('tr');
-            tr.appendChild(this._cell(abbr, 'abbrev-settings-short'));
-            tr.appendChild(this._actionCell('Remove', () => {
-                Promise.resolve(H._stopIgnoring(abbr))
-                    .then(() => {
-                        this._error('abbrev-settings-ignore-error', '');
-                        this._buildIgnoreList();
-                    })
-                    .catch(e => this._saveError('abbrev-settings-ignore-error', e, 'un-ignore ' + abbr));
-            }));
-            body.appendChild(tr);
+        const H = this.helper, body = this._emptied('abbrev-settings-ignore-list');
+        if (!H || !body) return;
+        const ignored = H._ignoreList().sort();
+        this._setDisabled('abbrev-settings-ignore-clear', !ignored.length);
+        if (!ignored.length) body.appendChild(this._emptyRow(2, 'Nothing is being ignored.'));
+        for (const abbr of ignored) {
+            body.appendChild(this._row(
+                this._cell(abbr, 'abbrev-settings-short'),
+                this._actionCell('Remove', () => this._save('abbrev-settings-ignore-error', () => H._stopIgnoring(abbr)))));
         }
     },
 
-    _addIgnore() {
-        const H = this.helper;
-        const input = this._byId('abbrev-settings-ignore-input');
-        if (!H || !input) return;
-        const abbr = String(input.value || '').trim();
+    async _addIgnore() {
+        const H = this.helper, ERROR = 'abbrev-settings-ignore-error', input = this._byId('abbrev-settings-ignore-input');
+        if (!H) return;
+        const abbr = input.value.trim();
         if (!abbr) {
-            this._error('abbrev-settings-ignore-error', 'Enter a short form to ignore.');
+            this._error(ERROR, 'Enter a short form to ignore.');
             return;
         }
-        this._error('abbrev-settings-ignore-error', '');
-        Promise.resolve(H._ignoreAbbreviation(abbr))
-            .then(() => { this._clearIfStill(input, abbr); this._buildIgnoreList(); })
-            .catch(e => this._saveError('abbrev-settings-ignore-error', e, 'ignore ' + abbr));
+        if (await this._save(ERROR, () => H._ignoreAbbreviation(abbr))) this._clearIfStill(input, abbr);
     },
 
     /* ---- databases ------------------------------------------------------- */
     _buildDatabaseList() {
-        const body = this._byId('abbrev-settings-db-list');
-        if (!body) return;
-        while (body.firstChild) body.removeChild(body.firstChild);
-
-        const H = this.helper;
-        const all = (H && H.dictionaries && H.dictionaries.databases) || [];
-        if (!all.length) {
-            body.appendChild(this._emptyRow(2, 'No databases configured.'));
-            return;
-        }
-        const groups = (H && H._databaseGroups) ? H._databaseGroups() : ['Databases'];
-        for (const groupLabel of groups) {
-            const inGroup = all.filter(d => (d.group || 'Databases') === groupLabel);
-            if (!inGroup.length) continue;
-
-            const head = this._html('tr');
-            head.classList.add('abbrev-settings-group-row');
-            const headCell = this._html('td');
-            headCell.setAttribute('colspan', '2');
-            headCell.textContent = groupLabel;
-            head.appendChild(headCell);
-            body.appendChild(head);
-
-            for (const db of inGroup) {
-                const tr = this._html('tr');
-
-                const boxCell = this._html('td');
+        const H = this.helper, body = this._emptied('abbrev-settings-db-list');
+        if (!H || !body) return;
+        const { databases } = H.dictionaries;
+        if (!databases.length) body.appendChild(this._emptyRow(2, 'No databases configured.'));
+        for (const group of H._databaseGroups()) {
+            const heading = body.appendChild(this._row(this._cell(group)));
+            heading.classList.add('abbrev-settings-group-row');
+            heading.firstChild.setAttribute('colspan', '2');
+            for (const db of databases.filter(d => d.group === group)) {
                 // A XUL checkbox, not an HTML one, so it matches the other
                 // checkboxes in the pane and follows Zotero's theme.
-                const cb = this.doc.createXULElement('checkbox');
-                cb.setAttribute('native', 'true');
-                if (H._isDatabaseOn(db)) cb.setAttribute('checked', 'true');
-                cb.addEventListener('command', () => {
-                    try { H._setDatabaseEnabled(db.label, cb.checked); }
-                    catch (e) { this._log('Could not toggle ' + db.label + ': ' + e); }
-                });
-                boxCell.appendChild(cb);
-                tr.appendChild(boxCell);
-
-                tr.appendChild(this._cell(db.label));
-                body.appendChild(tr);
+                const box = this.doc.createXULElement('checkbox'), boxCell = this._cell('');
+                box.setAttribute('native', 'true');
+                if (H._isDatabaseOn(db)) box.setAttribute('checked', 'true');
+                box.addEventListener('command', () => H._setDatabaseEnabled(db.label, box.checked));
+                boxCell.appendChild(box);
+                body.appendChild(this._row(boxCell, this._cell(db.label)));
             }
         }
     },
 
     /* ---- table helpers --------------------------------------------------- */
+    /** An element, by id, without what was in it. */
+    _emptied(id) {
+        const el = this._byId(id);
+        while (el && el.firstChild) el.removeChild(el.firstChild);
+        return el;
+    },
+
+    _row(...cells) {
+        const tr = this._html('tr');
+        for (const cell of cells) tr.appendChild(cell);
+        return tr;
+    },
+
     _cell(text, className) {
         const td = this._html('td');
         td.textContent = text;
@@ -335,19 +278,16 @@ var AbbrevSettings = {
     },
 
     _emptyRow(columns, text) {
-        const tr = this._html('tr');
-        tr.classList.add('abbrev-settings-empty');
-        const td = this._html('td');
+        const td = this._cell(text), tr = this._row(td);
         td.setAttribute('colspan', String(columns));
-        td.textContent = text;
-        tr.appendChild(td);
+        tr.classList.add('abbrev-settings-empty');
         return tr;
     },
 
     /* ---- buttons --------------------------------------------------------- */
     _wireButtons() {
-        const H = this.helper;
-        const win = this.doc.defaultView;
+        const withPlugin = (action) => () => { if (this.helper) action(this.helper); };
+        const openFile = withPlugin(H => H._openUserDictionary(this.doc.defaultView));
 
         this._onClick('abbrev-settings-def-add', () => this._addDefinition());
         this._onEnter('abbrev-settings-def-abbr', () => this._addDefinition());
@@ -355,40 +295,18 @@ var AbbrevSettings = {
 
         this._onClick('abbrev-settings-ignore-add', () => this._addIgnore());
         this._onEnter('abbrev-settings-ignore-input', () => this._addIgnore());
-
-        this._onClick('abbrev-settings-ignore-clear', () => {
-            if (!H) return;
-            Promise.resolve(H._setIgnoreList([]))
-                .then(() => {
-                    this._error('abbrev-settings-ignore-error', '');
-                    this._buildIgnoreList();
-                })
-                .catch(e => this._saveError('abbrev-settings-ignore-error', e, 'clear the ignore list'));
-        });
+        this._onClick('abbrev-settings-ignore-clear',
+            withPlugin(H => this._save('abbrev-settings-ignore-error', () => H._setIgnoreList([]))));
 
         this._onClick('abbrev-settings-library-forget', () => this._forgetLibrary());
+        this._onClick('abbrev-settings-db-edit', openFile);
+        this._onClick('abbrev-settings-open-file', openFile);
+        this._onClick('abbrev-settings-reload-file', withPlugin(H => H._reloadDictionaries(this.doc.defaultView)));
 
         for (const [masterId] of this.DEPENDENTS) {
             const master = this._byId(masterId);
             if (master) master.addEventListener('command', () => this._syncDependents());
         }
-
-        this._onClick('abbrev-settings-db-edit', () => this._openFile());
-        this._onClick('abbrev-settings-open-file', () => this._openFile());
-
-        this._onClick('abbrev-settings-reload-file', () => {
-            if (!H) return;
-            Promise.resolve(H._reloadDictionaries(win))
-                .then(() => this.refresh())
-                .catch(e => this._log('Reload failed: ' + e));
-        });
-    },
-
-    _openFile() {
-        const H = this.helper;
-        if (!H) return;
-        Promise.resolve(H._openUserDictionary(this.doc.defaultView))
-            .catch(e => this._log('Could not open the abbreviations file: ' + e));
     },
 
     _onClick(id, fn) {
@@ -401,10 +319,9 @@ var AbbrevSettings = {
         const el = this._byId(id);
         if (!el) return;
         el.addEventListener('keypress', (event) => {
-            if (event && (event.key === 'Enter' || event.keyCode === 13)) {
-                if (event.preventDefault) event.preventDefault();
-                fn();
-            }
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            fn();
         });
     },
 

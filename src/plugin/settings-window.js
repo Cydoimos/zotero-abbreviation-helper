@@ -13,9 +13,8 @@ Object.assign(AbbreviationHelper, {
     _paneRegistered: null,
 
     /**
-     * Register the pane in Zotero's Settings window. Optional: if the API is
-     * missing or registration fails, the plugin carries on and the Tools menu
-     * remains the way to change settings.
+     * Register the pane in Zotero's Settings window. If that fails, the plugin
+     * carries on, and the Tools menu remains the way to change settings.
      */
     registerPreferencePane() {
         this._paneRegistered = this._registerPane();
@@ -24,10 +23,6 @@ Object.assign(AbbreviationHelper, {
 
     async _registerPane() {
         try {
-            if (!Zotero.PreferencePanes || !Zotero.PreferencePanes.register) {
-                this.log('PreferencePanes API unavailable; using the Tools menu only');
-                return null;
-            }
             // Note the filenames: `prefs.js` in the plugin root is reserved by
             // Zotero for default preferences and is parsed as pref() calls, so
             // the pane's own script must not be called that.
@@ -50,9 +45,7 @@ Object.assign(AbbreviationHelper, {
 
     unregisterPreferencePane() {
         try {
-            if (this._prefPaneID && Zotero.PreferencePanes && Zotero.PreferencePanes.unregister) {
-                Zotero.PreferencePanes.unregister(this._prefPaneID);
-            }
+            if (this._prefPaneID) Zotero.PreferencePanes.unregister(this._prefPaneID);
         } catch (e) {
             this.log('Could not unregister the preference pane: ' + e);
         }
@@ -60,30 +53,20 @@ Object.assign(AbbreviationHelper, {
     },
 
     /**
-     * Open this plugin's pane in Zotero's Settings window. Falls back to
-     * opening Settings at whatever pane it defaults to, which is still more
-     * useful than doing nothing. Right after Zotero starts, the pane may not be
-     * registered yet; that is waited for.
+     * Open Zotero's Settings window at this plugin's pane, or where Zotero opens
+     * it when the pane could not be registered. Right after Zotero starts, it may
+     * not be registered yet; that is waited for.
      */
-    async _openSettings(window) {
+    async _openSettings() {
         if (!this._prefPaneID) await this._paneRegistered;
         try {
-            const pane = this._prefPaneID || undefined;
-            if (window && typeof window.openPreferences === 'function') {
-                window.openPreferences(pane);
-                return;
-            }
-            if (Zotero.Utilities && Zotero.Utilities.Internal
-                && Zotero.Utilities.Internal.openPreferences) {
-                Zotero.Utilities.Internal.openPreferences(pane);
-                return;
-            }
-            this.log('No way to open Settings on this Zotero version');
+            Zotero.Utilities.Internal.openPreferences(this._prefPaneID || undefined);
         } catch (e) {
             this.log('Could not open Settings: ' + e);
         }
     },
 
+    /** Something the pane lists has changed. */
     _tellSettings() {
         for (const refresh of this.settingsPanes) {
             // The window it belonged to is gone.

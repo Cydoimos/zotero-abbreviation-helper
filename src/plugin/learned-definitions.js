@@ -39,9 +39,7 @@ Object.assign(AbbreviationHelper, {
     LIBRARY_SAVE_DELAY: 2000,
 
     _libraryPath() {
-        let dataDir;
-        try { dataDir = Zotero.DataDirectory && Zotero.DataDirectory.dir; } catch (e) {}
-        return dataDir ? this._joinPath(dataDir, 'abbreviation-helper', 'library-definitions.json') : null;
+        return this._dataPath('library-definitions.json');
     },
 
     /**
@@ -50,20 +48,17 @@ Object.assign(AbbreviationHelper, {
      * supplement counts as the same paper, not as another one.
      */
     _libraryKey(item) {
-        if (!item) return null;
-        if (!item.key) return item.id != null ? 'id:' + item.id : null;
-        return (item.libraryID != null ? item.libraryID : '') + '/' + (item.parentKey || item.key) + '/' + item.key;
+        return [item.libraryID, item.parentKey || item.key, item.key].join('/');
     },
 
-    /** The paper a store key belongs to: "library/paper"; any other key is its own paper. */
+    /** The paper a store key belongs to: "library/paper". */
     _paperOfKey(key) {
-        const parts = String(key || '').split('/');
-        return parts.length === 3 ? parts[0] + '/' + parts[1] : String(key || '');
+        return key.split('/').slice(0, 2).join('/');
     },
 
     /** The Zotero library (My Library, a group) a store key belongs to. */
     _libraryOfKey(key) {
-        return String(key || '').split('/')[0];
+        return key.split('/')[0];
     },
 
     _startLibrary() {
@@ -89,9 +84,9 @@ Object.assign(AbbreviationHelper, {
      * learned so far.
      */
     async _readLibraryFile() {
-        const file = this._libraryPath(), io = await this._getIOUtils();
-        if (!file || !(await io.exists(file))) return {};
-        const text = await io.readUTF8(file);
+        const file = this._libraryPath();
+        if (!file || !(await IOUtils.exists(file))) return {};
+        const text = await IOUtils.readUTF8(file);
         try {
             return this._plainObject(this._plainObject(JSON.parse(text)).items);
         } catch (e) {
@@ -107,7 +102,7 @@ Object.assign(AbbreviationHelper, {
     _indexOfLibrary(library) {
         if (this._libraryIndex && this._libraryIndex.library === library) return this._libraryIndex.index;
         const index = new Map();
-        for (const [key, defs] of Object.entries(this.libraryStore.items || {})) {
+        for (const [key, defs] of Object.entries(this.libraryStore.items)) {
             if (library !== null && this._libraryOfKey(key) !== library) continue;
             const paper = this._paperOfKey(key);
             for (const [abbr, term] of Object.entries(defs || {})) {
@@ -147,15 +142,14 @@ Object.assign(AbbreviationHelper, {
 
     /** How many papers definitions have been learned from (for Settings). */
     _libraryPaperCount() {
-        const items = (this.libraryStore && this.libraryStore.items) || {};
-        return new Set(Object.keys(items).map(k => this._paperOfKey(k))).size;
+        return new Set(Object.keys(this.libraryStore.items).map(key => this._paperOfKey(key))).size;
     },
 
     /** Learn the definitions a paper gives, for the user's other papers. */
     _learnFrom(item, pairs) {
         if (this._stopped || !this.useLibraryDefinitions || !this.hoverEnabled || this._notLearnedFrom.has(item.id)) return;
         const key = this._libraryKey(item);
-        if (key && !this._isDeleted(key)) this._rememberDefinitions(key, pairs);
+        if (!this._isDeleted(key)) this._rememberDefinitions(key, pairs);
     },
 
     /** Has the paper of a store key, or the attachment, been deleted from Zotero? */
@@ -170,7 +164,7 @@ Object.assign(AbbreviationHelper, {
      * EV, say).
      */
     _rememberDefinitions(key, pairs) {
-        const defined = (pairs || []).filter(p => p.certainty === 'defined'), times = new Map(), defs = {};
+        const defined = pairs.filter(p => p.certainty === 'defined'), times = new Map(), defs = {};
         for (const p of defined) times.set(shortFormKey(p.abbr), (times.get(shortFormKey(p.abbr)) || 0) + 1);
         for (const p of defined) if (!p.unsure && times.get(shortFormKey(p.abbr)) === 1) defs[p.abbr] = p.term;
         const items = this.libraryStore.items;
@@ -208,10 +202,8 @@ Object.assign(AbbreviationHelper, {
         try {
             await this._queueLibraryWrite(async () => {
                 const file = this._libraryPath();
-                if (!file) return;
-                const io = await this._getIOUtils();
-                if (!(await io.exists(file))) return;
-                try { await io.remove(file); } catch (e) { await this._writeLibraryFile(io, file); }
+                if (!file || !(await IOUtils.exists(file))) return;
+                try { await IOUtils.remove(file); } catch (e) { await this._writeLibraryFile(file); }
             });
             this.forgetFailed = false;
         } catch (e) {
@@ -236,9 +228,9 @@ Object.assign(AbbreviationHelper, {
      */
     _forgetDeleted(ids, details) {
         const items = this.libraryStore.items;
-        for (const id of ids || []) {
+        for (const id of ids) {
             const { libraryID, key } = (details && details[id]) || {};
-            if (key) this._deleted.add((libraryID != null ? libraryID : '') + '/' + key);
+            if (key) this._deleted.add([libraryID, key].join('/'));
             this._dropPaper(id);
         }
         const obsolete = Object.keys(items).filter(key => this._isDeleted(key));
@@ -281,7 +273,6 @@ Object.assign(AbbreviationHelper, {
         return this._queueLibraryWrite(async () => {
             const file = this._libraryPath();
             if (!file) return;
-            const io = await this._getIOUtils();
             if (this._libraryUnread) {
                 // Read at last, or nothing is written; what was learned since counts.
                 const store = this.libraryStore, onDisk = Object.entries(await this._readLibraryFile());
@@ -289,8 +280,8 @@ Object.assign(AbbreviationHelper, {
                 this._libraryUnread = false;
                 this._learnedChanged();
             }
-            await io.makeDirectory(this._joinPath(Zotero.DataDirectory.dir, 'abbreviation-helper'), { ignoreExisting: true });
-            await this._writeLibraryFile(io, file);
+            await IOUtils.makeDirectory(this._dataPath(), { ignoreExisting: true });
+            await this._writeLibraryFile(file);
             if (!this.forgetFailed) return;
             this.forgetFailed = false;
             this._tellSettings();
@@ -298,13 +289,13 @@ Object.assign(AbbreviationHelper, {
     },
 
     /** Write what is learned now, through a temporary file that then takes its place. */
-    async _writeLibraryFile(io, file) {
+    async _writeLibraryFile(file) {
         const text = JSON.stringify({
             _comment: 'Definitions read in the papers you opened, used for papers that do not define an '
                 + 'abbreviation. Kept by Abbreviation Helper; forget them in its settings.',
             version: 1,
             items: this.libraryStore.items
         });
-        await io.writeUTF8(file, text, { tmpPath: file + '.tmp' });
+        await IOUtils.writeUTF8(file, text, { tmpPath: file + '.tmp' });
     }
 });

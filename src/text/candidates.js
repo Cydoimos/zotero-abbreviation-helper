@@ -9,7 +9,7 @@
  *   list      Abbreviations: SF, long form; SF, long form ...
  *
  * Each finder calls add(sf, text, mode, kind, position) for what it sees. Whether
- * that is a definition is decided in detector.js.
+ * that is a definition is decided in definitions.js.
  */
 
 var LEAD_IN = /^(?:i\.?\s?e\.?|hereafter(?:\s+(?:referred\s+to\s+as|called|termed|named|abbreviated(?:\s+as)?))?|henceforth(?:\s+(?:referred\s+to\s+as|called))?|abbreviated(?:\s+as)?|abbr\.|referred\s+to\s+as|termed|called|named|known\s+as|denoted(?:\s+(?:as|by))?|or|also|short\s+for)\s*[,:]?\s+/i;

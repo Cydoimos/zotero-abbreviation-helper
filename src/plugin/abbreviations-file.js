@@ -16,10 +16,7 @@ Object.assign(AbbreviationHelper, {
 
     /** Absolute path to the user-editable dictionary, or null if unavailable. */
     _userDictionaryPath() {
-        let dataDir;
-        try { dataDir = Zotero.DataDirectory && Zotero.DataDirectory.dir; } catch (e) {}
-        if (!dataDir) return null;
-        return this._joinPath(dataDir, 'abbreviation-helper', 'abbreviations.json');
+        return this._dataPath('abbreviations.json');
     },
 
     /** Ensure the user dictionary file exists (creating it), returning its path. */
@@ -27,12 +24,10 @@ Object.assign(AbbreviationHelper, {
         const file = this._userDictionaryPath();
         if (!file) return null;
         try {
-            const io = await this._getIOUtils();
-            if (!(await io.exists(file))) {
-                const dir = this._joinPath(Zotero.DataDirectory.dir, 'abbreviation-helper');
-                await io.makeDirectory(dir, { ignoreExisting: true });
+            if (!(await IOUtils.exists(file))) {
+                await IOUtils.makeDirectory(this._dataPath(), { ignoreExisting: true });
                 // Never over a file that has appeared since.
-                await io.writeUTF8(file, JSON.stringify(this._starterUserConfig(), null, 2), { mode: 'create' });
+                await IOUtils.writeUTF8(file, JSON.stringify(this._starterUserConfig(), null, 2), { mode: 'create' });
                 this.log('Created editable user dictionary at ' + file);
             }
         } catch (e) {
@@ -74,8 +69,7 @@ Object.assign(AbbreviationHelper, {
     async _loadOrCreateUserDictionary() {
         const file = this._userDictionaryPath();
         if (!file) return null;
-        const io = await this._getIOUtils();
-        if (await io.exists(file)) return this._normaliseDictionaries((await this._readUserConfig(io, file)).config);
+        if (await IOUtils.exists(file)) return this._normaliseDictionaries((await this._readUserConfig(file)).config);
         await this._ensureUserDictionaryFile();
         return null;
     },
@@ -88,13 +82,13 @@ Object.assign(AbbreviationHelper, {
      * kept beside it was not (a disk that was full, a crash of the computer) is
      * read from that version.
      */
-    async _readUserConfig(io, file) {
+    async _readUserConfig(file) {
         let text, used;
         try {
-            text = used = await io.readUTF8(file);
+            text = used = await IOUtils.readUTF8(file);
             const backup = file + this.BACKUP;
-            if (!text.trim() && await io.exists(backup)) {
-                used = await io.readUTF8(backup);
+            if (!text.trim() && await IOUtils.exists(backup)) {
+                used = await IOUtils.readUTF8(backup);
                 this.log('The abbreviations file is empty; using the version before the last change');
             }
         } catch (e) {
@@ -135,16 +129,15 @@ Object.assign(AbbreviationHelper, {
         const run = async () => {
             const file = await this._ensureUserDictionaryFile();
             if (!file) throw new Error('No Zotero data directory');
-            const io = await this._getIOUtils();
             for (let attempt = 0; attempt < 5; attempt++) {
-                const { text, config } = await this._readUserConfig(io, file);
+                const { text, config } = await this._readUserConfig(file);
                 const why = sectionProblem(section, config[section]);
                 if (why) throw this._fileProblem(why);
                 const starter = this._starterUserConfig();
                 const changed = change(config[section] == null ? starter[section] : config[section]);
                 if (changed === null) return false;
                 const edited = Object.assign(starter, config, { [section]: changed });
-                if (await this._writeUserConfig(io, file, text, edited)) return true;
+                if (await this._writeUserConfig(file, text, edited)) return true;
             }
             throw this._fileProblem('Another program keeps changing it.', 'Try again in a moment.');
         };
@@ -161,16 +154,16 @@ Object.assign(AbbreviationHelper, {
      * (`text`) is kept first, and without that nothing is changed. False, and
      * nothing written, when the file is not that version any more.
      */
-    async _writeUserConfig(io, file, text, config) {
+    async _writeUserConfig(file, text, config) {
         if (text.trim()) {
-            try { await io.copy(file, file + this.BACKUP); }
+            try { await IOUtils.copy(file, file + this.BACKUP); }
             catch (e) {
                 throw this._fileProblem('The copy of its last version, abbreviations.json.bak, could not be made ('
                     + String((e && e.message) || e) + ').', 'Close whatever has that copy open, or delete it, then try again.');
             }
         }
-        if (await io.readUTF8(file) !== text) return false;
-        await io.writeUTF8(file, JSON.stringify(config, null, 2), { tmpPath: file + '.tmp', flush: true });
+        if (await IOUtils.readUTF8(file) !== text) return false;
+        await IOUtils.writeUTF8(file, JSON.stringify(config, null, 2), { tmpPath: file + '.tmp', flush: true });
         return true;
     },
 
@@ -238,7 +231,7 @@ Object.assign(AbbreviationHelper, {
     async _ignoreAbbreviation(abbr) {
         const name = String(abbr || '').trim();
         if (!name) return false;
-        if (this._ignoreList().indexOf(name) !== -1) return true;
+        if (this._ignoreList().includes(name)) return true;
         await this._editUserConfig('ignore', list => (list.includes(name) ? null : list.concat([name])));
         await this._reloadDictionaries(null);
         return true;

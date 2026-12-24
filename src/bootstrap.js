@@ -24,6 +24,7 @@ var SCRIPTS = [
     "text/paper.js",
     "text/candidates.js",
     "text/glossary.js",
+    "text/definitions.js",
     "text/detector.js",
     "text/symbols.js",
     "text/uses.js",
@@ -87,34 +88,48 @@ function loadScripts(rootURI) {
 }
 
 /**
- * Called when the plugin is enabled in Zotero.  Loads the scripts
- * and registers menu items for all open Zotero windows.  The rootURI
- * parameter points to the directory containing this bootstrap file and
- * other plugin resources.
+ * Set the defaults in prefs.js.  Zotero does this as well, but right after an
+ * update, Zotero 7 and 8 read the old version's file from their cache.  Settings
+ * that are new would then have no default, and show as off in the Settings window
+ * until Zotero is started again.
+ */
+function loadDefaults(rootURI) {
+    const pref = (name, value) => {
+        try {
+            const branch = Services.prefs.getDefaultBranch("");
+            if (typeof value === "boolean") branch.setBoolPref(name, value);
+            else if (typeof value === "number") branch.setIntPref(name, value);
+            else branch.setStringPref(name, value);
+        } catch (e) {
+            log("Could not set the default of " + name + ": " + e);
+        }
+    };
+    try {
+        Services.scriptloader.loadSubScriptWithOptions(rootURI + "prefs.js",
+            { target: { pref }, ignoreCache: true, allowUnsafeURL: true });
+    } catch (e) {
+        log("Could not read the default settings: " + e);
+    }
+}
+
+/**
+ * Called when the plugin is enabled in Zotero.  Loads the scripts and adds the
+ * plugin's parts to Zotero.  rootURI is the address of the folder this file is in.
  */
 async function startup({ id, version, rootURI }) {
     log("Starting");
     loadScripts(rootURI);
+    loadDefaults(rootURI);
     AbbreviationHelper.init({ id, version, rootURI });
 
-    // Settings live in Zotero's Settings window. This is the only place they
-    // can all be changed without the menu closing after each one — on macOS
-    // the Tools menu is a native NSMenu and always dismisses on selection.
     // Not waited for: the menu should not depend on it.
     AbbreviationHelper.registerPreferencePane();
     // "Edit “SF”…" and "Ignore “SF”" in the reader's right-click menu.
     AbbreviationHelper.registerReaderMenu();
 
-    // Main windows opened later get the menu through onMainWindowLoad below,
-    // which Zotero calls for every one of them.
-    //
-    // During normal manual installation, the main Zotero window is already
-    // ready, so addToAllWindows() works immediately. During app startup,
-    // however, Zotero can start the add-on before ZoteroPane and the Tools
-    // menu exist. In that case a single addToAllWindows() call silently
-    // finds no usable window and the add-on appears to “disappear” until it
-    // is reinstalled. Retry for a short period so restart-time startup is
-    // reliable without changing any detector behavior.
+    // When Zotero itself starts, it can start the plugin before its main
+    // window has a Tools menu, so that is waited for.  Windows opened later
+    // get the menu through onMainWindowLoad below.
     addUIWhenReady().catch(e => log("Delayed UI registration failed: " + e));
 }
 
@@ -124,22 +139,14 @@ async function addUIWhenReady() {
         if (!AbbreviationHelper) return;
         try {
             AbbreviationHelper.addToAllWindows();
-            const wins = Zotero.getMainWindows ? Zotero.getMainWindows() : [];
-            for (let win of wins) {
-                if (!win || !win.document) continue;
-                if (win.document.getElementById('abbreviation-helper-menu')) {
-                    log("UI registered");
-                    return;
-                }
+            if (Zotero.getMainWindows().some(win => win.document.getElementById('abbreviation-helper-menu'))) {
+                log("UI registered");
+                return;
             }
         } catch (e) {
             log("UI registration attempt failed: " + e);
         }
-        if (Zotero.Promise && Zotero.Promise.delay) {
-            await Zotero.Promise.delay(500);
-        } else {
-            await new Promise(resolve => setTimeout(resolve, 500));
-        }
+        await new Promise(resolve => setTimeout(resolve, 500));
     }
     log("UI was not registered after waiting for Zotero windows");
 }
@@ -172,8 +179,6 @@ async function shutdown() {
 function onMainWindowLoad({ window }) {
     try {
         if (AbbreviationHelper && window) {
-            // Add the menu item to the newly opened window.  AbbreviationHelper
-            // will perform its own checks to ensure the Tools menu exists.
             AbbreviationHelper.addToWindow(window);
         }
     } catch (e) {
@@ -184,7 +189,6 @@ function onMainWindowLoad({ window }) {
 function onMainWindowUnload({ window }) {
     try {
         if (AbbreviationHelper && window) {
-            // Remove the menu item from the closing window.
             AbbreviationHelper.removeFromWindow(window);
         }
     } catch (e) {

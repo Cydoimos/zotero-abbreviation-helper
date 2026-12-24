@@ -9,6 +9,7 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
  * settings.xhtml but not in settings.js shows up here as a failure. */
 const fs = require('fs'), vm = require('vm');
 const { loadPlugin, scriptsOf, sourceOf } = require('./load-plugin.js');
+const { makePrefs } = require('./fake-zotero.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 const XHTML = fs.readFileSync(SRC_DIR + '/settings.xhtml', 'utf8');
 const USER = '/zotero/abbreviation-helper/abbreviations.json';
@@ -81,7 +82,7 @@ function makeDoc() {
 /* ---- plugin under test -------------------------------------------------- */
 function makeHelper(files, prefs) {
   const FS = Object.assign({}, files);
-  const P = new Map(Object.entries(prefs || {}));
+  const P = new Map(Object.entries(prefs || {})), service = makePrefs(P);
   const io = {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
@@ -91,11 +92,11 @@ function makeHelper(files, prefs) {
   };
   const Z = {
     debug() {}, alert() {}, DataDirectory: { dir: '/zotero' },
-    Prefs: { get: (k) => P.get(k), set: (k, v) => P.set(k, v) },
+    Prefs: service.Prefs,
     File: { reveal() {} }, launchFile() {}
   };
   const sb = {
-    globalThis: {}, console, IOUtils: io, Zotero: Z,
+    globalThis: {}, console, IOUtils: io, Zotero: Z, Services: { prefs: service.prefs },
     setInterval, clearInterval, setTimeout, clearTimeout,
     fetch: async (u) => ({ ok: u.endsWith('data/abbreviations.json'), json: async () => bundled })
   };

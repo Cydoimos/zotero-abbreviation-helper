@@ -3,12 +3,11 @@
  *
  * They are stored under extensions.abbreviation-helper.* through Zotero.Prefs, so
  * they survive restarts (defaults in prefs.js). They are read at startup and
- * whenever one changes (see _watchPrefs); written by the Tools menu and the
- * Settings window.
+ * whenever one changes, in the Tools menu or in the Settings window: both only
+ * write the preference, and _applyPrefs does the rest.
  */
 
 Object.assign(AbbreviationHelper, {
-    // Settings, mirrored from preferences by _loadPrefs (defaults in prefs.js).
     // Three tooltips, each switched on or off and shown with its own key
     // ('none': no key, while pointing). Only meanings are on at first, shown
     // without a key; database links ask for Shift once switched on, so
@@ -68,18 +67,13 @@ Object.assign(AbbreviationHelper, {
         }
     },
 
+    /** Change a setting. What follows from it happens in _applyPrefs, which Zotero then calls. */
     _setPref(name, value) {
         try {
             Zotero.Prefs.set(this.PREF_BRANCH + name, value, true);
         } catch (e) {
-            this.log('Could not save preference ' + name + ': ' + e);
+            this.log('Could not save the setting ' + name + ': ' + e);
         }
-    },
-
-    /** Change a setting, here and in Zotero's preferences. */
-    _setOption(name, value) {
-        this[name] = value;
-        this._setPref(name, value);
     },
 
     /** Has this setting been changed from its default (and saved)? */
@@ -118,41 +112,38 @@ Object.assign(AbbreviationHelper, {
     },
 
     /**
-     * Watch the preference branch so changes made in the Settings window take
-     * effect immediately. Without this the pane would write a preference that
-     * the running plugin only notices at the next restart.
+     * Follow the settings: Zotero tells of every change, whether it was made in
+     * the Settings window or by the plugin itself (see _setPref).
      */
     _watchPrefs() {
         if (this._prefObserver) return;
         try {
-            if (typeof Services === 'undefined' || !Services.prefs) return;
-            const branch = Services.prefs.getBranch(this.PREF_BRANCH);
-            const self = this;
-            this._prefObserver = {
-                observe(subject, topic, data) {
-                    if (topic !== 'nsPref:changed' || self._stopped) return;
-                    try {
-                        const papersUsed = () => self.useLibraryDefinitions + ' ' + self.useOtherLibraries, before = papersUsed();
-                        self._loadPrefs();
-                        // Meanings change for every paper.
-                        if (papersUsed() !== before) self._redetect();
-                        self._resetHoverTooltips();
-                        if (!self._anyTooltipOn()) {
-                            self._removeHoverListeners();
-                            return;
-                        }
-                        self._refreshHoverFromLastState(null);
-                        // A tooltip may just have been switched on in Settings.
-                        self._autoScanActiveReader().catch(e => self.log('Auto-scan failed: ' + e));
-                    } catch (e) {
-                        self.log('Applying a changed preference failed: ' + e);
-                    }
-                }
-            };
-            branch.addObserver('', this._prefObserver, false);
-            this._prefBranch = branch;
+            this._prefBranch = Services.prefs.getBranch(this.PREF_BRANCH);
+            this._prefObserver = { observe: () => this._applyPrefs() };
+            this._prefBranch.addObserver('', this._prefObserver);
         } catch (e) {
-            this.log('Could not observe preferences: ' + e);
+            this.log('Could not follow the settings: ' + e);
+        }
+    },
+
+    /** Take over changed settings, and do what follows from them in the open papers. */
+    _applyPrefs() {
+        if (this._stopped) return;
+        try {
+            const papersUsed = () => this.useLibraryDefinitions + ' ' + this.useOtherLibraries, before = papersUsed();
+            this._loadPrefs();
+            if (!this.initialized) return;
+            if (papersUsed() !== before) this._redetect();
+            this._resetHoverTooltips();
+            // With all three tooltips off, the pages are left alone.
+            if (!this._anyTooltipOn()) {
+                this._removeHoverListeners();
+                return;
+            }
+            this._refreshHoverFromLastState(null);
+            this._autoScanActiveReader().catch(e => this.log('Auto-scan failed: ' + e));
+        } catch (e) {
+            this.log('Applying a changed setting failed: ' + e);
         }
     },
 
@@ -182,7 +173,7 @@ Object.assign(AbbreviationHelper, {
         if (!taken.includes(this.usesModifier)) return;
         // Shift before Alt: on Windows, letting go of Alt alone opens the menu bar.
         const free = ['ctrl', 'shift', 'alt'].find(key => !taken.includes(key));
-        this._setOption('usesModifier', free);
+        this._setPref('usesModifier', free);
     },
 
     /**
@@ -197,8 +188,8 @@ Object.assign(AbbreviationHelper, {
         const last = this._getPref('lastVersion', '');
         if (!last && !this._prefIsSet('databaseLinksEnabled')) {
             const file = this._userDictionaryPath();
-            if (file && await (await this._getIOUtils()).exists(file)) {
-                this._setOption('databaseLinksEnabled', true);
+            if (file && await IOUtils.exists(file)) {
+                this._setPref('databaseLinksEnabled', true);
             }
         }
         // Recorded only once that check has run: if it failed, it runs again
@@ -210,21 +201,6 @@ Object.assign(AbbreviationHelper, {
     /** Is at least one of the three tooltips switched on? */
     _anyTooltipOn() {
         return !!(this.hoverEnabled || this.databaseLinksEnabled || this.usesEnabled);
-    },
-
-    /**
-     * Switch one of the three tooltips on or off, by its setting's name
-     * (the Tools menu). Switching one on reads the PDF in the reader quietly
-     * and listens to its pages; with all three off, the pages are left alone.
-     */
-    _setTooltipOn(name, on) {
-        this._setOption(name, !!on);
-        if (!this._anyTooltipOn()) {
-            this._removeHoverListeners();
-            return;
-        }
-        this._refreshHoverFromLastState(null);
-        this._autoScanActiveReader().catch(e => this.log('Auto-scan failed: ' + e));
     },
 
     /**

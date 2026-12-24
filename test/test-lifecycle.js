@@ -5,6 +5,7 @@
  * window, Services and Zotero are faked; bootstrap.js and the scripts it loads are
  * the real files. */
 const SRC_DIR = require('path').join(__dirname, '..', 'src');
+const { makePrefs, makeLoader } = require('./fake-zotero.js');
 const fs = require('fs'), vm = require('vm');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 
@@ -49,13 +50,12 @@ function makeZotero() {
     removeEventListener(t, fn) { this._keys = this._keys.filter(([u, g]) => !(u === t && g === fn)); } };
   const timers = new Set();
   const panes = { registered: null, unregistered: false };
-  const observers = new Set();
+  const observers = new Set(), service = makePrefs();
   const Zotero = {
     debug() {}, alert() {}, DataDirectory: { dir: '/zotero' },
-    Prefs: { get() {}, set() {} },
+    Prefs: service.Prefs,
     getMainWindows: () => [window], getMainWindow: () => window,
     getActiveZoteroPane: () => ({ getSelectedItems: () => [] }),
-    Promise: { delay: ms => wait(ms) },
     PreferencePanes: {
       async register(o) { panes.registered = o; return 'pane-1'; },
       unregister(id) { panes.unregistered = id === 'pane-1'; }
@@ -88,17 +88,11 @@ function makeZotero() {
     setInterval(fn, ms) { const t = setInterval(fn, ms); timers.add(t); return t; },
     clearInterval(t) { timers.delete(t); clearInterval(t); },
     Services: {
-      scriptloader: {
-        loadSubScriptWithOptions(url, { target, ignoreCache, allowUnsafeURL }) {
-          if (target !== vm.runInContext('globalThis', sandbox)) throw new Error('loaded into another scope');
-          if (!ignoreCache || !allowUnsafeURL) throw new Error('Trying to load untrusted URI.: ' + url);
-          vm.runInContext(fs.readFileSync(SRC_DIR + '/' + url.replace('r://', ''), 'utf8'), sandbox);
-        }
-      },
       wm: { addListener(l) { listeners.add(l); }, removeListener(l) { listeners.delete(l); } },
-      prefs: { getBranch: () => ({ addObserver(_, o) { prefObservers.add(o); }, removeObserver(_, o) { prefObservers.delete(o); } }) }
+      prefs: Object.assign(service.prefs, { getBranch: () => ({ addObserver(_, o) { prefObservers.add(o); }, removeObserver(_, o) { prefObservers.delete(o); } }) })
     }
   };
+  sandbox.Services.scriptloader = makeLoader(sandbox);
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(SRC_DIR + '/bootstrap.js', 'utf8'), sandbox);
   return { sandbox, Zotero, doc, tools, timers, panes, observers, prefObservers, listeners };

@@ -3,7 +3,12 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [2.3.0] — unreleased
+## [3.0.0] — unreleased
+
+Support for Zotero 11, a much larger glossary, correcting or ignoring an
+abbreviation with a right-click, and a calmer tooltip. Works with Zotero 7 to
+11. Your settings, your abbreviations file and the definitions learned from
+your papers carry over unchanged.
 
 ### Added
 - **Zotero 11** is supported, next to Zotero 7 to 10.
@@ -48,7 +53,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   last result, and a PDF that was replaced is read again when you open it.
 - "Common term" and "Usual meaning in PubMed" now say "no definition found in
   this paper" rather than that there is none.
-- The code is split into 27 files by subject instead of one of 5,700 lines (see
+- The code is split into 28 files by subject instead of one of 5,700 lines (see
   Development in the README). Nothing works differently because of it.
 - The accuracy table in the README says what it measures. Its last row was
   called "outputs that are right", but only counted abbreviations that are in

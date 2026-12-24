@@ -175,14 +175,14 @@ const settle = () => wait(30);
     const a = z.open(1);
     z.show(a); await H._autoScanActiveReader();
     z.papers[1] = VALUES;
-    const pairs = await H.scanCurrent({});
+    const pairs = await H.scanCurrent();
     check('"Scan for Abbreviations" reads the PDF again', /expected value/.test(JSON.stringify(pairs)) && /expected value/.test(await z.point(a, 'EV')));
     z.papers[1] = VESICLES; z.changed[1] = 2;
     z.show(null); H._setActiveHoverPairs(null, []); z.show(a); await H._autoScanActiveReader();
     check('a PDF replaced by another version is read again when it is next opened', /vesicle/.test(await z.point(a, 'EV')), a.page.tooltip);
     z.show(null); z.select(2);
     const before = H.activeHoverItemID;
-    await H.scanCurrent({});
+    await H.scanCurrent();
     check('scanning an item of the library changes nothing in the reader', H.activeHoverItemID === before);
   }
 
@@ -276,7 +276,7 @@ const settle = () => wait(30);
     await wait(5);
     check('two requests for the same file share one reading', z.reads === 1, z.reads + '');
     z.stop.text[1] = null; z.papers[1] = EV2; z.changed[1] = 2;
-    const again = await H.scanCurrent({ silent: true });
+    const again = await H.scanCurrent();
     check('a request made after the file was replaced reads the new one', again.find(p => p.abbr === 'EV').term === 'electric vehicle' && z.reads === 2, JSON.stringify(again));
     z.papers[1] = EV1;                  // what the first reading comes back with
     slow.open(); await wait(5); late();
@@ -291,8 +291,7 @@ const settle = () => wait(30);
     H.activeHoverItemID = 1;
     const old = H._usesOf('EV');
     z.papers[1] = EV2;
-    await H.scanCurrent({ silent: true });
-    await H.scanCurrent({ readerOnly: true });
+    await H.scanCurrent();
     check('the uses are those of the text read last', old.total === 2 && H._usesOf('EV').total === 3);
     check('and pointing again is free', H._usesOf('EV') === H._usesOf('EV'));
   }
@@ -398,12 +397,12 @@ const settle = () => wait(30);
     await read(2); await read(3);
     const a = await read(1);
     check('a definition from another library is used at first', /2 other papers/.test(await z.point(a, 'TRX')), a.page.tooltip);
-    H.useOtherLibraries = false; await H._redetect();
+    z.set('useOtherLibraries', false); await settle();
     check('not once that is switched off', !(await z.point(a, 'TRX')), a.page.tooltip);
     await read(4); z.show(a); await H._autoScanActiveReader();
     check('but one from the same library is', /From another paper/.test(await z.point(a, 'TRX')), a.page.tooltip);
     check('everything learned is kept', H._libraryPaperCount() === 3);
-    H.useOtherLibraries = true; await H._redetect();
+    z.set('useOtherLibraries', true); await settle();
     check('and used when it is switched on again', /3 other papers/.test(await z.point(a, 'TRX')), a.page.tooltip);
     quiet(z);
   }

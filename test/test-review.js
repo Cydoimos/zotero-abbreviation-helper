@@ -33,7 +33,8 @@ function makeEnv(files) {
   const sb = {
     globalThis: {}, console, IOUtils: io, setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async () => ({ ok: true, json: async () => bundled }),
-    Zotero: { debug() {}, alert() {}, DataDirectory: { dir: '/zotero' }, Prefs: { get() {}, set() {} } }
+    Zotero: { debug() {}, alert() {}, DataDirectory: { dir: '/zotero' }, Prefs: { get() {}, set() {} },
+      getMainWindow: () => null, getMainWindows: () => [] }
   };
   const H = loadPlugin(sb);
   return { H, sb, FS, overlapped: () => overlapped };
@@ -456,8 +457,8 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
       registerEventListener(type, fn) { registered[type] = fn; },
       unregisterEventListener(type, fn) { unregistered[type] = fn; }
     };
-    check('both of the reader\'s context menus are joined: over the page and over a highlight', H.registerReaderMenu()
-      && Object.keys(registered).join() === 'createViewContextMenu,createAnnotationContextMenu');
+    H.registerReaderMenu();
+    check('both of the reader\'s context menus are joined: over the page and over a highlight', Object.keys(registered).join() === 'createViewContextMenu,createAnnotationContextMenu');
 
     let items = [], groups = 0;
     const readerWindow = { name: 'reader window' };

@@ -57,15 +57,9 @@ Object.assign(AbbreviationHelper, {
         this._setPref('enabledDatabases', [...on].join('|'));
     },
 
-    /** Distinct group names, in the order they appear in the config. */
+    /** The names of the groups the databases are in, in the order of the file. */
     _databaseGroups() {
-        const all = (this.dictionaries && this.dictionaries.databases) || [];
-        const seen = [];
-        for (const d of all) {
-            const g = d.group || 'Databases';
-            if (seen.indexOf(g) === -1) seen.push(g);
-        }
-        return seen;
+        return [...new Set(this.dictionaries.databases.map(d => d.group))];
     },
 
     /**
@@ -96,7 +90,7 @@ Object.assign(AbbreviationHelper, {
         const groups = [];
         for (const groupLabel of this._databaseGroups()) {
             const links = enabled
-                .filter(d => (d.group || 'Databases') === groupLabel)
+                .filter(d => d.group === groupLabel)
                 .map(d => ({ label: d.label, url: expand(d.url) }));
             if (links.length) groups.push({ groupLabel, links });
         }

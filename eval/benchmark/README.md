@@ -74,6 +74,6 @@ Every paper of a set has to be there, or the scripts stop and name those that ar
 `--some` goes on without them. These rules were made stricter in December 2026, after an
 outside review, before the figures in the main README were run again for both versions.
 
-The labels are frozen: since version 2.3.0 nothing is added to them or to the ignore lists
+The labels are frozen: since version 3.0.0 nothing is added to them or to the ignore lists
 because the plugin lists it. The next release should get a fresh test set, since the results
 on this one are known by now.

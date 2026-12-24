@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = path.join(__dirname, '..', 'src');
 
 /**
- * The scripts of the version in `src`. Before 2.3.0 it was a single file, next to
+ * The scripts of the version in `src`. Before 3.0.0 it was a single file, next to
  * the three that have a fixed name.
  */
 function scriptsOf(src = SRC) {

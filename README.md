@@ -248,10 +248,10 @@ marked as such in the tooltip:
    certain also replaces the words before a bracket from step 1.
 
 A definition the paper gives always wins. If it gives two, for two different things ("RT"
-for reverse transcription and room temperature), both are shown. A meaning from your library, a field-dependent
-glossary entry or the PubMed glossary never appears where the paper defines the
-abbreviation itself, even in words the detector cannot read, unless the paper also writes
-that meaning out.
+for reverse transcription and room temperature), both are shown. A meaning from your
+library, a field-dependent glossary entry or the PubMed glossary never appears where the
+paper defines the abbreviation itself, even in words the detector cannot read, unless the
+paper also writes that meaning out.
 
 Everything runs locally. No network requests are made except when you click a database
 link.
@@ -294,10 +294,9 @@ Measured with the benchmark in `eval/benchmark/`, which has its own labelling ru
 The ranges are 95 % intervals from resampling papers. Taken together, 86 % of the
 abbreviations the test papers define, and 73 % of those they do not, are listed with the
 right meaning; with version 2.2.0 it is 84 % and 51 %. Right means in the same words: a
-meaning with a word too many or too few does not count, unless the extra word only names
-the kind ("protein", "disease"). The dev figures flatter this
-version: the curated glossary was extended from dev misses, and the dev labels were checked
-against this detector's output.
+meaning with a word too many or too few does not count, unless the extra word only names the
+kind ("protein", "disease"). The dev figures flatter this version: the curated glossary was
+extended from dev misses, and the dev labels were checked against this detector's output.
 
 The last row says which abbreviations are listed, not whether their meanings are right.
 Nor are all meanings checked: a quarter of what is listed in the test papers is on the
@@ -332,9 +331,9 @@ this one does:
   still holds what your latest change removed; and `library-definitions.json`, the
   abbreviations and meanings defined in the papers you opened (with each paper's
   Zotero item key), used by **Use definitions from my other papers**. Nothing else
-  from your papers is stored. The first and the last are written through a temporary file that then takes
-  their place, so a crash cannot leave them half-written; if that fails, the change is not
-  saved and the old file stays. Turning **Use definitions from my other papers** off keeps
+  from your papers is stored. The first and the last are written through a temporary file
+  that then takes their place, so a crash cannot leave them half-written; if that fails, the
+  change is not saved and the old file stays. Turning **Use definitions from my other papers** off keeps
   the last one until you press **Forget learned definitions**.
 
 ## Development

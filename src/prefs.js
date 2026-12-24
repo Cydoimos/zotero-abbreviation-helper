@@ -1,8 +1,8 @@
 // Default preferences.
 //
 // Zotero reads this file — prefs.js in the plugin root — when the plugin is
-// installed or enabled, and again at every startup. It must contain nothing
-// but pref() calls.
+// installed or enabled, and again at every startup; so does the plugin (see
+// loadDefaults in bootstrap.js). It must contain nothing but pref() calls.
 //
 // Without defaults here, a setting the user has never changed has no stored
 // value, so a control in the Settings window bound to it renders blank. The

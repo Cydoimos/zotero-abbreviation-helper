@@ -67,8 +67,9 @@ Object.assign(AbbreviationHelper, {
             if (above) this._addDivider(doc, tip);
             this._addUses(doc, tip, uses, parts.usesWord || word, word);
         }
-        if (this.activeChoices.length) this._finishChoices(doc, tip);
-        else this._finishPlain(tip);
+        const hasChoices = this.activeChoices.length > 0;
+        if (hasChoices) this._addNote(doc, tip, 'Click one, or press its number.');
+        this._setInteractive(tip, hasChoices);
         this._positionHoverTooltip(doc, tip, x, y, box);
     },
 
@@ -144,66 +145,44 @@ Object.assign(AbbreviationHelper, {
         return tip.appendChild(box);
     },
 
-    /** Say how to choose, and let the tooltip be clicked and stay put. */
-    _finishChoices(doc, tip) {
-        this._addNote(doc, tip, 'Click one, or press its number.');
-        tip.dataset.abbreviationHelperInteractive = 'true';
-        tip.style.pointerEvents = 'auto';
-        this.hoverInteractiveTooltip = true;
+    /** Can the tooltip be clicked, and stays put? Otherwise the mouse goes through it to the page. */
+    _setInteractive(tip, on) {
+        tip.style.pointerEvents = on ? 'auto' : 'none';
+        this.hoverInteractiveTooltip = on;
     },
 
-    /** A tooltip with nothing to choose lets the mouse through to the page. */
-    _finishPlain(tip) {
-        tip.dataset.abbreviationHelperInteractive = 'false';
-        tip.style.pointerEvents = 'none';
-        this.hoverInteractiveTooltip = false;
-    },
-
+    /** The tooltip element of a page, made when first needed. */
     _ensureHoverTooltip(doc) {
-        let tip = doc.getElementById('abbreviation-helper-tooltip');
-        // A tooltip made by another copy of the plugin (an earlier version
-        // still open in a reader tab after an update) carries that copy's
-        // event handlers and look, so it is replaced rather than reused.
-        if (tip && tip.dataset && tip.dataset.abbreviationHelperOwner !== this._instanceToken) {
-            if (tip.parentNode) tip.parentNode.removeChild(tip);
-            tip = null;
-        }
-        if (!tip) {
-            tip = doc.createElement('div');
-            tip.id = 'abbreviation-helper-tooltip';
-            tip.setAttribute('role', 'tooltip');
-            tip.style.position = 'fixed';
-            tip.style.zIndex = '2147483647';
+        const old = doc.getElementById('abbreviation-helper-tooltip');
+        if (old && old.dataset.abbreviationHelperOwner === this._instanceToken) return old;
+        // Left in the page by another copy of the plugin (before an update).
+        if (old) old.remove();
+
+        const tip = doc.createElement('div'), light = this.tooltipTheme === 'light';
+        tip.id = 'abbreviation-helper-tooltip';
+        tip.dataset.abbreviationHelperOwner = this._instanceToken;
+        tip.setAttribute('role', 'tooltip');
+        Object.assign(tip.style, {
+            position: 'fixed', zIndex: '2147483647', pointerEvents: 'none',
             // Never larger than the page's window: a long list scrolls inside.
-            Object.assign(tip.style, { boxSizing: 'border-box', maxWidth: 'min(480px, calc(100vw - 16px))',
-                maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain', overflowWrap: 'anywhere' });
-            tip.style.padding = '6px 8px';
-            tip.style.borderRadius = '6px';
-            const light = this.tooltipTheme === 'light';
-            tip.style.background = light ? 'rgba(252, 252, 252, 0.98)' : 'rgba(32, 33, 36, 0.96)';
-            tip.style.color = light ? '#1a1a1a' : 'white';
-            tip.style.border = light ? '1px solid rgba(0,0,0,.18)' : 'none';
-            // Font stack covers macOS, Windows and the common Linux defaults.
-            tip.style.font = Number(this.tooltipFontSize || 12) + 'px -apple-system, BlinkMacSystemFont, '
-                + '"Segoe UI", Cantarell, Ubuntu, "Liberation Sans", "DejaVu Sans", sans-serif';
-            tip.style.lineHeight = '1.35';
-            tip.style.boxShadow = '0 2px 8px rgba(0,0,0,.35)';
-            // The mouse passes through by default. A tooltip with choices
-            // switches this to 'auto' when shown (see _finishChoices)
-            // so its links can be clicked; the handlers below then keep it
-            // open while the pointer is over it.
-            tip.style.pointerEvents = 'none';
-            tip.style.whiteSpace = 'normal';
-            tip.dataset.abbreviationHelperOwner = this._instanceToken;
-            tip.addEventListener('mouseenter', () => {
-                this._cancelHoverHide();
-            });
-            tip.addEventListener('mouseleave', () => {
-                this._pointerOnTooltip = false;
-                this._fadeHoverTooltip(doc, this.FADE_LEFT_MS);
-            });
-            doc.body.appendChild(tip);
-        }
+            boxSizing: 'border-box', maxWidth: 'min(480px, calc(100vw - 16px))', maxHeight: 'calc(100vh - 16px)',
+            overflowY: 'auto', overscrollBehavior: 'contain', overflowWrap: 'anywhere', whiteSpace: 'normal',
+            padding: '6px 8px', borderRadius: '6px',
+            background: light ? 'rgba(252, 252, 252, 0.98)' : 'rgba(32, 33, 36, 0.96)',
+            color: light ? '#1a1a1a' : 'white',
+            border: light ? '1px solid rgba(0,0,0,.18)' : 'none',
+            boxShadow: '0 2px 8px rgba(0,0,0,.35)',
+            // The usual fonts of macOS, Windows and Linux.
+            font: this.tooltipFontSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Cantarell, Ubuntu, '
+                + '"Liberation Sans", "DejaVu Sans", sans-serif',
+            lineHeight: '1.35'          // after the font, which sets it too
+        });
+        tip.addEventListener('mouseenter', () => this._cancelHoverHide());
+        tip.addEventListener('mouseleave', () => {
+            this._pointerOnTooltip = false;
+            this._fadeHoverTooltip(doc, this.FADE_LEFT_MS);
+        });
+        doc.body.appendChild(tip);
         return tip;
     },
 
@@ -337,7 +316,6 @@ Object.assign(AbbreviationHelper, {
             if (tip) {
                 tip.style.display = 'none';
                 tip.style.pointerEvents = 'none';
-                tip.dataset.abbreviationHelperInteractive = 'false';
             }
         } catch (e) {}
         // Last, so a tooltip that was fading is not seen in full again.
@@ -346,11 +324,11 @@ Object.assign(AbbreviationHelper, {
 
     /** Drop the tooltip element so appearance changes take effect next hover. */
     _resetHoverTooltips() {
-        for (const rec of this.hoverDocs || []) {
+        for (const rec of this.hoverDocs) {
             try {
                 const tip = rec.doc.getElementById('abbreviation-helper-tooltip');
-                if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
-            } catch (e) {}
+                if (tip) tip.remove();
+            } catch (e) {}      // a page that is gone
         }
     }
 });

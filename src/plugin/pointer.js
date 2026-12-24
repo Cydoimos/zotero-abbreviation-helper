@@ -63,7 +63,7 @@ Object.assign(AbbreviationHelper, {
             return;
         }
         // Still on the word last hovered (its tooltip shown, or waiting for a
-        // key): follow it at once. Off any word: hide at once, as before.
+        // key): follow it at once. Off any word: hide at once.
         const token = this._wordAtPoint(doc, x, y);
         const state = this.lastHoverState;
         if (!token || (state && state.doc === doc && state.token === token)) {

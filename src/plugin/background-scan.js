@@ -48,15 +48,12 @@ Object.assign(AbbreviationHelper, {
 
     /**
      * Rescan as soon as the user switches to (or loads) a reader tab, and let
-     * go of whatever the last one was showing. Zotero announces tab changes
-     * through its notifier in every supported version; if this cannot be set
-     * up, the 2.5 s timer still catches up. It announces deleted items too
-     * (see _forgetDeleted).
+     * go of whatever the last one was showing. Zotero announces deleted items
+     * the same way (see _forgetDeleted).
      */
     _watchTabs() {
         if (this._tabObserverID) return;
         try {
-            if (!Zotero.Notifier || typeof Zotero.Notifier.registerObserver !== 'function') return;
             this._tabObserverID = Zotero.Notifier.registerObserver({
                 notify: (event, type, ids, details) => {
                     if (this._stopped) return;
@@ -78,9 +75,7 @@ Object.assign(AbbreviationHelper, {
 
     _unwatchTabs() {
         try {
-            if (this._tabObserverID && Zotero.Notifier && Zotero.Notifier.unregisterObserver) {
-                Zotero.Notifier.unregisterObserver(this._tabObserverID);
-            }
+            if (this._tabObserverID) Zotero.Notifier.unregisterObserver(this._tabObserverID);
         } catch (e) {}
         this._tabObserverID = null;
     },
@@ -102,20 +97,14 @@ Object.assign(AbbreviationHelper, {
         this.autoScanInProgress = true;
         let itemID = null;
         try {
-            try { await this._dictionariesReady; } catch (e) {}
+            await this._dictionariesReady;
             if (this._stopped) return;
             this._learnAgainOnceClosed();
             // Pages of the reader may have been drawn since the last time.
             this._installHoverForAllWindows();
-            let info = null;
-            try {
-                info = await this._getCurrentAttachment({ readerOnly: true });
-            } catch (e) {
-                this.log('Could not inspect active reader for auto-scan: ' + e);
-                return;
-            }
+            const item = await this._pdfInReader();
             if (this._stopped) return;
-            if (!info || !info.item) {
+            if (!item) {
                 // An EPUB or a web page: no PDF's meanings belong there. In the
                 // library, those of a paper still open may stay, but not those
                 // of one that was closed: it is looked at anew when opened again.
@@ -125,7 +114,7 @@ Object.assign(AbbreviationHelper, {
                 return;
             }
 
-            itemID = info.item.id;
+            itemID = item.id;
             // Already showing this paper (even if it defines nothing), or the
             // pointer is in one open in a window of its own.
             if (itemID === this.activeHoverItemID || this._pointerInAnotherReader()) return;
@@ -140,9 +129,9 @@ Object.assign(AbbreviationHelper, {
             };
             // What was found before is there at once, also when it is looked for
             // again because of what other papers have taught since.
-            const before = await this._pairsFoundBefore(info.item);
+            const before = await this._pairsFoundBefore(item);
             if (before) use(before);
-            const pairs = await this._pairsForItem(info.item);
+            const pairs = await this._pairsForItem(item);
             if (this._stopped) return;
             this._scanFailures.delete(itemID);
             if (pairs !== before) use(pairs);
@@ -168,9 +157,9 @@ Object.assign(AbbreviationHelper, {
         const known = this.cache.get(itemID);
         try {
             await this._dictionariesReady;
-            const info = await this._pdfAttachmentInfo(await Zotero.Items.getAsync(itemID));
-            if (!info || this._stopped) return;
-            const pairs = await this._pairsForItem(info.item);
+            const item = this._asPdf(await Zotero.Items.getAsync(itemID));
+            if (!item || this._stopped) return;
+            const pairs = await this._pairsForItem(item);
             if (known && pairs !== known.pairs && this.activeHoverItemID === itemID) this._setActiveHoverPairs(itemID, pairs);
         } catch (e) {
             this._scanFailures.set(itemID, Date.now());

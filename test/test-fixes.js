@@ -94,6 +94,7 @@ function makeDoc() {
     created++;
     const el = { tagName: tag, style: {}, dataset: {}, childNodes: [], textContent: '', id: '', parentNode: null,
       appendChild(c) { c.parentNode = this; this.childNodes.push(c); if (c.textContent) this.textContent += c.textContent; if (c.id) store[c.id] = c; return c; },
+      remove() { if (this.parentNode) this.parentNode.removeChild(this); },
       removeChild(c) {
         this.childNodes = this.childNodes.filter(x => x !== c); c.parentNode = null;
         this.textContent = this.childNodes.map(x => x.textContent || '').join('');
@@ -138,13 +139,13 @@ const visible = (doc) => !!tipOf(doc) && tipOf(doc).style.display !== 'none';
     const a = env.addItem(pdf(1, 'a')), b = env.addItem(pdf(2, 'b'));
     env.select(a);
     env.openTab('tab-b', b);
-    const found = await H._getCurrentAttachment();
-    check('B1 the PDF in the active tab is used, not the library selection', found && found.item.id === 2,
-      found ? 'item ' + found.item.id : 'none');
+    const found = await H._pdfInReader();
+    check('B1 the PDF in the active tab is used, not the library selection', found && found.id === 2,
+      found ? 'item ' + found.id : 'none');
     env.showLibrary();
-    check('B1 the background scan ignores the library', (await H._getCurrentAttachment({ readerOnly: true })) === null);
-    const menu = await H._getCurrentAttachment();
-    check('B1 the Scan menu still falls back to the selected item', menu && menu.item.id === 1);
+    check('B1 the background scan ignores the library', (await H._pdfInReader()) === null);
+    const menu = await H._selectedPdf();
+    check('B1 the Scan menu still falls back to the selected item', menu && menu.id === 1);
   }
 
   // ---------- P1 / B8: background scan ----------

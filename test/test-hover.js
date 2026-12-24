@@ -46,7 +46,7 @@ let tip = doc.getElementById('abbreviation-helper-tooltip');
 check('abbreviation tooltip created', !!tip);
 check('tooltip is visible', tip && tip.style.display === 'block', 'display=' + (tip && tip.style.display));
 check('tooltip shows abbreviation and term', tip && /PDT/.test(tip.textContent) && /photodynamic/.test(tip.textContent));
-check('plain tooltip marked non-interactive', tip && tip.dataset.abbreviationHelperInteractive === 'false');
+check('plain tooltip marked non-interactive', tip && !H.hoverInteractiveTooltip && tip.style.pointerEvents === 'none');
 
 // 2) Abbreviation tooltip with database links.
 H.dictionaries = require('../src/data/abbreviations.json');
@@ -55,14 +55,14 @@ check('database lookup returns groups', !!(info && info.groups && info.groups.le
   'groups=' + (info && info.groups ? info.groups.length : 0));
 H._showTooltip(doc, 120, 120, { word: 'EGFR', meaning: { term: 'epidermal growth factor receptor' }, links: info.groups });
 tip = doc.getElementById('abbreviation-helper-tooltip');
-check('tooltip with links is interactive', tip && tip.dataset.abbreviationHelperInteractive === 'true');
+check('tooltip with links is interactive', tip && H.hoverInteractiveTooltip && tip.style.pointerEvents === 'auto');
 check('numbered choices registered', H.activeChoices.length > 0, 'n=' + H.activeChoices.length);
 
 // 3) Database-only tooltip (the signature that lost its hoverKey argument).
 H._showTooltip(doc, 140, 140, { word: info.symbol, links: info.groups });
 tip = doc.getElementById('abbreviation-helper-tooltip');
 check('database-only tooltip renders', !!tip && tip.style.display === 'block');
-check('database-only tooltip is interactive', tip && tip.dataset.abbreviationHelperInteractive === 'true');
+check('database-only tooltip is interactive', tip && H.hoverInteractiveTooltip && tip.style.pointerEvents === 'auto');
 
 // 4) Hide path clears state.
 H._hideHoverTooltip(doc);

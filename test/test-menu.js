@@ -9,6 +9,7 @@ const SRC_DIR = require('path').join(__dirname, '..', 'src');
  * without needing Zotero. */
 const fs = require('fs');
 const { loadPlugin, scriptsOf } = require('./load-plugin.js');
+const { makePrefs } = require('./fake-zotero.js');
 const bundled = JSON.parse(fs.readFileSync(SRC_DIR + '/data/abbreviations.json', 'utf8'));
 
 /* ---- minimal XUL-ish DOM ------------------------------------------------ */
@@ -66,7 +67,7 @@ function makeDoc() {
 
 function makeEnv(files, prefs) {
   const FS = Object.assign({}, files);
-  const P = new Map(Object.entries(prefs || {}));
+  const P = new Map(Object.entries(prefs || {})), service = makePrefs(P);
   const io = {
     async exists(p) { return Object.prototype.hasOwnProperty.call(FS, p); },
     async makeDirectory() {},
@@ -75,12 +76,12 @@ function makeEnv(files, prefs) {
     async writeUTF8(p, s) { FS[p] = s; }
   };
   const sb = {
-    globalThis: {}, console, IOUtils: io,
+    globalThis: {}, console, IOUtils: io, Services: { prefs: service.prefs },
     setInterval, clearInterval, setTimeout, clearTimeout,
     fetch: async (u) => ({ ok: u.endsWith('data/abbreviations.json'), json: async () => bundled }),
     Zotero: {
       debug() {}, alert() {}, DataDirectory: { dir: '/zotero' },
-      Prefs: { get: (k) => P.get(k), set: (k, v) => P.set(k, v) },
+      Prefs: service.Prefs,
       File: { reveal() {} }, launchFile() {}
     }
   };
@@ -220,15 +221,15 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   // ---------- 7. the Databases submenu reflects the file, not startup ----------
   // Regression test: it used to be built once, so a database added to the
   // file and applied with Reload stayed invisible until Zotero restarted.
-  const dbPopup = popupOf(dbMenu);
-  dbPopup.fire('popupshowing');
+  const reopen = () => { rootPopup.fire('popupshowing'); return popupOf(doc.getElementById('abbreviation-helper-databases')); };
+  let dbPopup = reopen();
   const firstPass = labels(dbPopup);
   check('databases are listed', firstPass.indexOf('UniProt') !== -1, firstPass.join(','));
   check('the submenu offers editing the file', firstPass.some(l => /Abbreviations File/.test(l)));
 
   H.dictionaries.databases = H.dictionaries.databases.concat(
     [{ group: 'Gene/protein databases', label: 'Ensembl2', url: 'https://ensembl.org/?q={q}', enabled: true }]);
-  dbPopup.fire('popupshowing');
+  dbPopup = reopen();
   check('a database added after startup appears without a restart',
     labels(dbPopup).indexOf('Ensembl2') !== -1);
   check('rebuilding does not duplicate entries',
@@ -247,7 +248,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
     enabledNames().join(','));
   check('and the checkbox shows unchecked', uniprot.getAttribute('checked') === null);
   check('it stays off when the menu is reopened',
-    (dbPopup.fire('popupshowing'), findByLabel(dbPopup, 'UniProt').getAttribute('checked') === null));
+    (dbPopup = reopen(), findByLabel(dbPopup, 'UniProt').getAttribute('checked') === null));
 
   findByLabel(dbPopup, 'UniProt').click();
   check('clicking again re-enables it', enabledNames().indexOf('UniProt') !== -1,
@@ -261,7 +262,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   // still switch it on — otherwise it would be a control that does nothing.
   H.dictionaries.databases = H.dictionaries.databases.concat(
     [{ group: 'Chemical/drug databases', label: 'ChEMBL', url: 'https://x/{q}', enabled: false }]);
-  dbPopup.fire('popupshowing');
+  dbPopup = reopen();
   check('a database disabled in the file starts unchecked',
     findByLabel(dbPopup, 'ChEMBL').getAttribute('checked') === null);
   findByLabel(dbPopup, 'ChEMBL').click();

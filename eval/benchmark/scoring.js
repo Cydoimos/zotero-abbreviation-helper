@@ -9,7 +9,7 @@ const { SRC, loadPlugin } = require('../../test/load-plugin.js');
 // ---- the detector ----------------------------------------------------------
 /**
  * The detector of the version in the folder `src`, with its dictionaries, as a
- * function from a paper's text to what it lists. (glossary.json came with 2.3.0.)
+ * function from a paper's text to what it lists. (glossary.json came with 3.0.0.)
  */
 function loadDetector(src = SRC) {
   const H = loadPlugin({ Zotero: { debug() {} }, console }, src);

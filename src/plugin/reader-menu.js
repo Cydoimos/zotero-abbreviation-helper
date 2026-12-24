@@ -18,31 +18,23 @@ Object.assign(AbbreviationHelper, {
     /**
      * Add "Edit “SF”…" and "Ignore “SF”" to the reader's own context menu
      * when the word right-clicked has a meaning, so a wrong one can be
-     * corrected or dropped where it is seen. Optional: without the Reader API
-     * the Settings window and the Tools menu do the same. Both are kept in the
-     * abbreviations file and can be taken back in the Settings window.
+     * corrected or dropped where it is seen. Both are kept in the abbreviations
+     * file and can be taken back in the Settings window.
      */
     registerReaderMenu() {
         try {
-            if (!Zotero.Reader || typeof Zotero.Reader.registerEventListener !== 'function') return false;
             this._readerMenuHandler = (event) => this._onReaderMenu(event);
             for (const menu of this.READER_MENUS) {
                 Zotero.Reader.registerEventListener(menu, this._readerMenuHandler, this.id);
             }
-            return true;
         } catch (e) {
             this.log('Could not add to the reader\'s context menu: ' + e);
-            return false;
         }
     },
 
     unregisterReaderMenu() {
         try {
-            if (this._readerMenuHandler && Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === 'function') {
-                for (const menu of this.READER_MENUS) {
-                    Zotero.Reader.unregisterEventListener(menu, this._readerMenuHandler);
-                }
-            }
+            for (const menu of this.READER_MENUS) Zotero.Reader.unregisterEventListener(menu, this._readerMenuHandler);
         } catch (e) {}
         this._readerMenuHandler = null;
         this._contextAbbr = null;
@@ -80,25 +72,15 @@ Object.assign(AbbreviationHelper, {
         if (Date.now() - c.at > this.CONTEXT_MS) return;
         if (c.reader.itemID !== event.reader.itemID) return;
         const { abbr, meaning } = c;
-        const window = this._windowOfReader(event.reader);
+        const window = event.reader._window || Zotero.getMainWindow();
         // Given together, the two sit together, in one group of the menu.
         event.append({
             label: 'Edit \u201c' + abbr + '\u201d\u2026 (Abbreviation Helper)',
-            onCommand: () => {
-                this._editFromReader(abbr, meaning, window).catch(err => this.log('Edit failed: ' + err));
-            }
+            onCommand: () => this._editFromReader(abbr, meaning, window).catch(e => this.log('Edit failed: ' + e))
         }, {
             label: 'Ignore \u201c' + abbr + '\u201d (Abbreviation Helper)',
-            onCommand: () => {
-                this._ignoreFromReader(abbr, window).catch(err => this.log('Ignore failed: ' + err));
-            }
+            onCommand: () => this._ignoreFromReader(abbr, window)
         });
-    },
-
-    /** The window a reader is in: its own when opened in one, or the main window. */
-    _windowOfReader(reader) {
-        try { if (reader && reader._window) return reader._window; } catch (e) {}
-        return Zotero.getMainWindow ? Zotero.getMainWindow() : null;
     },
 
     /**
