@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [3.0.0] — unreleased
+## [3.0.0] — 2026-12-24
 
 Support for Zotero 11, a much larger glossary, correcting or ignoring an
 abbreviation with a right-click, and a calmer tooltip. Works with Zotero 7 to
