@@ -166,7 +166,10 @@ function makeZotero(options) {
     fetch: async url => ({ ok: true, json: async () => DATA(url.split('/').pop()) })
   };
   const H = loadPlugin(sandbox);
-  H._wordAtPoint = doc => doc.word;       // hit testing has a suite of its own
+  H._wordAtPoint = doc => {               // hit testing has a suite of its own
+    H._wordPlace = { text: doc.word, at: 1 };
+    return doc.word;
+  };
   return {
     H, sandbox, Zotero, disk, writes, alerts, launched, opened, stop, items, readers, papers, changed, tabs,
     set: (name, value) => service.Prefs.set(BRANCH + name, value),

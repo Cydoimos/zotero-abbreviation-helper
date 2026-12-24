@@ -86,7 +86,7 @@ function makeEnv(files, prefs) {
     }
   };
   const H = loadPlugin(sb);
-  return { H, FS, P, io, Zotero: sb.Zotero };
+  return { H, FS, P, io, Zotero: sb.Zotero, Services: sb.Services };
 }
 
 /* ---- tree helpers ------------------------------------------------------- */
@@ -333,7 +333,10 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   const told = [], write = env.io.writeUTF8;
   env.Zotero.alert = (w, title, message) => told.push(message);
   env.io.writeUTF8 = async () => { throw new Error('disk full'); };
-  for (const label of ['PTEN', 'Stop Ignoring All']) {
+  const questions = [];
+  let answer = true;
+  env.Services.prompt = { confirm: (w, title, question) => { questions.push(question); return answer; } };
+  for (const label of ['PTEN', 'Stop Ignoring All\u2026']) {
     findByLabel(ignoredPopup, label).click();
     await new Promise(r => setTimeout(r, 10));
   }
@@ -341,7 +344,15 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
   check('an entry that cannot be taken off the list is reported', told.length === 2 && told.every(m => /Could not save/.test(m))
     && H._ignoreList().join() === 'PTEN', told.length + ' alerts');
 
-  await H._setIgnoreList([]);
+  answer = false;
+  findByLabel(ignoredPopup, 'Stop Ignoring All\u2026').click();
+  await new Promise(r => setTimeout(r, 10));
+  check('"Stop Ignoring All" asks first, and a no changes nothing', questions.length === 2 && /PTEN/.test(questions[1])
+    && H._ignoreList().join() === 'PTEN', questions.join(' | '));
+  answer = true;
+  await H._ignoreAbbreviation('NEB');
+  await H._stopIgnoringAll(null);
+  check('a yes empties the list; the question says how long it is', H._ignoreList().length === 0 && /all 2 abb/.test(questions[2]), questions[2]);
   rootPopup.fire('popupshowing', { target: rootPopup });
   const ignoredNow = walk(root).find(e => /^Ignored Abbreviations/.test(e.getAttribute('label') || ''));
   check('an empty list shows no count',

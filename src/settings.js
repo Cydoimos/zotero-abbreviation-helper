@@ -296,7 +296,7 @@ var AbbrevSettings = {
         this._onClick('abbrev-settings-ignore-add', () => this._addIgnore());
         this._onEnter('abbrev-settings-ignore-input', () => this._addIgnore());
         this._onClick('abbrev-settings-ignore-clear',
-            withPlugin(H => this._save('abbrev-settings-ignore-error', () => H._setIgnoreList([]))));
+            withPlugin(H => this._save('abbrev-settings-ignore-error', () => H._stopIgnoringAll(this.doc.defaultView))));
 
         this._onClick('abbrev-settings-library-forget', () => this._forgetLibrary());
         this._onClick('abbrev-settings-db-edit', openFile);

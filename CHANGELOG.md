@@ -22,7 +22,8 @@ your papers carry over unchanged.
 - **Correct or ignore an abbreviation with a right-click** in the reader.
   **Edit “…”…** changes the meaning, in every paper; edit it again and leave
   it empty to go back to the meaning found for each paper. **Ignore “…”** stops
-  explaining it. (Ignore by @lnatero in #6; Edit suggested by them in #7.)
+  explaining it; right-click it again to stop ignoring it. (Ignore by @lnatero
+  in #6; Edit suggested by them in #7.)
 - **A pause before a tooltip shows**, under Appearance: with 100, 250 or
   500 ms, a pointer passing over a word on its way elsewhere brings up
   nothing. Off by default. (By @lnatero in #4.)
@@ -49,6 +50,7 @@ your papers carry over unchanged.
   the list of uses.
 - A paper that gives an abbreviation two meanings shows both ("RT": reverse
   transcription / room temperature), and "EVs" and "EV" can mean two things.
+- **Stop ignoring all** asks before it empties the list.
 - **Scan This PDF and Copy List** reads the PDF again instead of repeating the
   last result, and a PDF that was replaced is read again when you open it.
 - "Common term" and "Usual meaning in PubMed" now say "no definition found in

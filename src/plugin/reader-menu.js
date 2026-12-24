@@ -1,6 +1,6 @@
 /*
  * The reader's right-click menu: correcting or ignoring an abbreviation where it
- * is seen.
+ * is seen, and no longer ignoring it.
  */
 
 Object.assign(AbbreviationHelper, {
@@ -11,15 +11,17 @@ Object.assign(AbbreviationHelper, {
     // reader builds its menu straight after the click; this only keeps a
     // menu opened another way (the keyboard, the sidebar) from naming an old word.
     CONTEXT_MS: 2000,
-    // The abbreviation right-clicked last: { abbr, meaning, at, reader }.
+    // What was right-clicked last, { at, reader } and either { abbr, meaning }
+    // or, for an abbreviation on the ignore list, { ignored: [its entries there] }.
     _contextAbbr: null,
     _readerMenuHandler: null,
 
     /**
      * Add "Edit “SF”…" and "Ignore “SF”" to the reader's own context menu
      * when the word right-clicked has a meaning, so a wrong one can be
-     * corrected or dropped where it is seen. Both are kept in the abbreviations
-     * file and can be taken back in the Settings window.
+     * corrected or dropped where it is seen, and "Stop Ignoring “SF”" when it is
+     * on the ignore list. All are kept in the abbreviations file and can be
+     * taken back in the Settings window too.
      */
     registerReaderMenu() {
         try {
@@ -44,20 +46,41 @@ Object.assign(AbbreviationHelper, {
     _onReaderContextMenu(doc, event) {
         this._clearContextAbbr();
         if (this._stopped || !event || !this._useMeaningsOf(doc)) return;
-        let entry = null;
+        let found = null;
         try {
             const token = this._wordAtPoint(doc, event.clientX, event.clientY);
-            entry = token ? this._lookupHover(token) : null;
-        } catch (e) {}
-        if (entry && entry.abbr) {
-            // The meaning of the short form itself: over "anti-EV" the tooltip
-            // says "anti–extracellular vesicle", which is not what EV means.
-            const itself = this.activeHoverMap.get(entry.abbr) || entry;
-            const { meaning } = this._meaningAndOrigin(itself.term, itself.certainty);
-            this._contextAbbr = { abbr: entry.abbr, meaning, at: Date.now(), reader: this._docReader.get(doc) };
+            if (token) found = this._meaningToCorrect(token) || this._ignoredIn(token, this._wordPlace);
+        } catch (e) {
+            this.log('Could not read the word under a right-click: ' + e);
         }
+        if (found) this._contextAbbr = { ...found, at: Date.now(), reader: this._docReader.get(doc) };
         // The menu covers the tooltip; it would otherwise linger under it.
         this._forgetHover(doc);
+    },
+
+    /** The short form in a word and its meaning, { abbr, meaning }, or null. */
+    _meaningToCorrect(word) {
+        const entry = this._lookupHover(word);
+        if (!entry) return null;
+        // The meaning of the short form itself: over "anti-EV" the tooltip
+        // says "anti–extracellular vesicle", which is not what EV means.
+        const itself = this.activeHoverMap.get(entry.abbr) || entry;
+        return { abbr: entry.abbr, meaning: this._meaningAndOrigin(itself.term, itself.certainty).meaning };
+    },
+
+    /**
+     * The entries of the ignore list for a word at a place in a text, as
+     * { ignored }, or null. An ignored abbreviation has no meaning to look up, so
+     * the text is searched for it, in every spelling. It may be only a part of the
+     * word ("EV-mediated"), or go on beyond it ("Pol II").
+     */
+    _ignoredIn(word, { text, at }) {
+        const start = text.lastIndexOf(word, at), end = start + word.length;
+        const ignored = this._ignoreList().filter(abbr => {
+            const pattern = usesPattern(abbr, plural => isNameOfItsOwn(plural, abbr, this.dictionaries));
+            return pattern && [...text.matchAll(pattern)].some(m => m.index < end && m.index + m[0].length > start);
+        });
+        return ignored.length ? { ignored } : null;
     },
 
     _clearContextAbbr() {
@@ -71,8 +94,15 @@ Object.assign(AbbreviationHelper, {
         if (!c || this._stopped || !event || !event.reader || typeof event.append !== 'function') return;
         if (Date.now() - c.at > this.CONTEXT_MS) return;
         if (c.reader.itemID !== event.reader.itemID) return;
-        const { abbr, meaning } = c;
+        const { abbr, meaning, ignored } = c;
         const window = event.reader._window || Zotero.getMainWindow();
+        if (ignored) {
+            event.append({
+                label: 'Stop Ignoring \u201c' + ignored[0] + '\u201d (Abbreviation Helper)',
+                onCommand: () => this._stopIgnoringFromReader(ignored, window)
+            });
+            return;
+        }
         // Given together, the two sit together, in one group of the menu.
         event.append({
             label: 'Edit \u201c' + abbr + '\u201d\u2026 (Abbreviation Helper)',
@@ -114,6 +144,14 @@ Object.assign(AbbreviationHelper, {
     async _ignoreFromReader(abbr, window) {
         try {
             await this._ignoreAbbreviation(abbr);
+        } catch (e) {
+            this._alertNotSaved(window, e);
+        }
+    },
+
+    async _stopIgnoringFromReader(ignored, window) {
+        try {
+            for (const abbr of ignored) await this._stopIgnoring(abbr);
         } catch (e) {
             this._alertNotSaved(window, e);
         }

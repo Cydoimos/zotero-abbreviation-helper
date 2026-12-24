@@ -447,8 +447,8 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
   // ---------- right-click in the reader: edit or ignore the abbreviation ----------
   {
     const doc = makePage(H);
-    let word = 'GFP';
-    H._wordAtPoint = () => word;
+    let word = 'GFP', around = null;        // `around`: the text the word stands in
+    H._wordAtPoint = () => { const text = around || word; H._wordPlace = { text, at: text.indexOf(word) + 1 }; return word; };
     const found = [{ abbr: 'GFP', term: 'green fluorescent protein', certainty: 'defined' },
       { abbr: 'EV', term: 'extracellular vesicle', certainty: 'defined' }];
     H._setActiveHoverPairs(1, found);
@@ -538,6 +538,23 @@ const tip = doc => doc.getElementById('abbreviation-helper-tooltip');
     items[1].onCommand();
     await wait(40);
     check('Ignore adds it to the ignore list', H._ignoreList().includes('GFP'), H._ignoreList().join());
+
+    // Now it has no meaning any more, but can be taken off the list in the same place.
+    const without = found.filter(p => p.abbr !== 'GFP'), offers = (w, text) => { around = text; rightClick(w); menu(); around = null; return items.map(i => i.label).join('|'); };
+    H._setActiveHoverPairs(1, without);
+    const stop = 'Stop Ignoring \u201cGFP\u201d (Abbreviation Helper)';
+    check('on an ignored one, the menu offers to stop ignoring it', offers('GFP') === stop, items.map(i => i.label).join('|'));
+    check('also in the plural and inside a compound', offers('GFPs') === stop && offers('GFP-positive') === stop);
+    check('but not on another word, or on another part of a compound', offers('EGFP') === '' && offers('cells', 'GFP cells') === ''
+      && offers('TKI', 'GFP-TKI') === '' && /^Edit/.test(offers('EVs', 'GFP EVs')));
+    await H._ignoreAbbreviation('Pol II');
+    H._setActiveHoverPairs(1, without);
+    check('a name with a space is found from either word', /Pol II/.test(offers('Pol', 'a Pol II site')) && /Pol II/.test(offers('II', 'a Pol II site')) && !offers('site', 'a Pol II site'));
+    offers('GFP');
+    items[0].onCommand();
+    await wait(40);
+    check('and that takes it off the list, and only it', H._ignoreList().join() === 'Pol II', H._ignoreList().join());
+    await H._stopIgnoring('Pol II');
 
     H._setActiveHoverPairs(1, found);
     rightClick('cells'); menu();

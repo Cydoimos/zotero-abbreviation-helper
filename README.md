@@ -106,7 +106,8 @@ or a Greek letter ("IL-6" also covers "IL6").
 To correct a wrong meaning, right-click the abbreviation in the reader and choose
 **Edit “…”… (Abbreviation Helper)**. What you enter becomes one of your own
 definitions, used in every paper; edit it again and leave it empty to take it back.
-To drop the abbreviation altogether, choose **Ignore “…” (Abbreviation Helper)**.
+To drop the abbreviation altogether, choose **Ignore “…” (Abbreviation Helper)**; a
+right-click on it then offers **Stop Ignoring “…”**.
 Both lists are under Meanings in the settings.
 
 ![Right-clicking "Vol" in a paper's table and choosing Ignore "Vol" (Abbreviation Helper)](docs/ignore.gif)

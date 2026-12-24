@@ -247,6 +247,14 @@ Object.assign(AbbreviationHelper, {
         await this._reloadDictionaries(null);
     },
 
+    /** Empty the ignore list in your file, after asking: it can be long, and typed by hand. */
+    async _stopIgnoringAll(window) {
+        const ignored = this._ignoreList(), n = ignored.length;
+        const question = n === 1 ? 'Stop ignoring \u201c' + ignored[0] + '\u201d?'
+            : 'Stop ignoring all ' + n + ' abbreviations? This empties the list.';
+        if (n && Services.prompt.confirm(window, 'Abbreviation Helper', question)) await this._setIgnoreList([]);
+    },
+
     /** The user's own definitions, as a plain {short form: meaning} object. */
     _userDefinitions() {
         return Object.assign({}, (this.dictionaries && this.dictionaries.userDefs) || {});

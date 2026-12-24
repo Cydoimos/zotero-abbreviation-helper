@@ -239,7 +239,7 @@ Object.assign(AbbreviationHelper, {
             ui.heading(popup, 'Click to stop ignoring');
             for (const abbr of ignored) ui.action(popup, null, abbr, () => change(this._stopIgnoring(abbr)), true);
             ui.separator(popup);
-            ui.action(popup, null, 'Stop Ignoring All', () => change(this._setIgnoreList([])), true);
+            ui.action(popup, null, 'Stop Ignoring All…', () => change(this._stopIgnoringAll(window)));
         };
         fill();
     },

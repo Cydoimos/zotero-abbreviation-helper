@@ -101,7 +101,7 @@ function makeHelper(files, prefs) {
     fetch: async (u) => ({ ok: u.endsWith('data/abbreviations.json'), json: async () => bundled })
   };
   const H = loadPlugin(sb);
-  return { H, Z, FS, P };
+  return { H, Z, FS, P, Services: sb.Services };
 }
 
 let pass = true;
@@ -109,7 +109,7 @@ const check = (n, c, d) => { console.log((c ? 'PASS' : 'FAIL') + ' - ' + n + (d 
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 (async () => {
-  const { H, Z, P } = makeHelper({});
+  const { H, Z, P, Services } = makeHelper({});
   H.init({ id: 'abbreviation-helper@cydoimos.github.io', version: '1', rootURI: 'r://' });
   await H._dictionariesReady;
 
@@ -338,6 +338,17 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   await tick(); await tick();
   check('ignoring the same entry twice does not duplicate it',
     H._ignoreList().filter(x => x === 'NEB').length === 1, H._ignoreList().join(','));
+
+  // Emptying the list asks first.
+  let question = '', answer = false;
+  Services.prompt = { confirm: (win, title, text) => { question = text; return answer; } };
+  doc.getElementById('abbrev-settings-ignore-clear').click();
+  await tick(); await tick();
+  check('"Stop ignoring all" asks first, and a no changes nothing', /all 2 abb/.test(question) && H._ignoreList().includes('NEB'), question);
+  answer = true;
+  doc.getElementById('abbrev-settings-ignore-clear').click();
+  await tick(); await tick();
+  check('a yes empties the list', !H._ignoreList().length && /Nothing is being ignored/.test(ignoreBox.textContent || ignoreBox.childNodes[0].childNodes[0].textContent));
 
   // ---------- 7. every button is wired ----------
   const buttonIds = [...XHTML.matchAll(/<html:button id="([^"]+)"/g)].map(m => m[1]);
